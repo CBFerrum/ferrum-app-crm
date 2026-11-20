@@ -257,6 +257,29 @@ pub(crate) fn check_splits(doc: &mut Doc, caller: &str) -> Result<()> {
     Ok(())
 }
 
+/// Once a deal is Won, only a Sales Manager (or the engine) changes who shares its credit: the owner may not raise their
+/// own share after the win. Before it is won the owner may, as ever; a won deal reopened is the owner's again (its saved
+/// status is no longer Won, so the new status decides: a save that wins and re-splits at once is refused too).
+pub(crate) fn check_won_splits(ctx: &ferrum_kernel::Ctx, old: Option<&Doc>, doc: &Doc) -> Result<()> {
+    if s(doc, "status") != Some("Won") || ctx.is_system || ctx.has_role("Sales Manager") {
+        return Ok(());
+    }
+    let shares = |x: Option<&Doc>| -> Vec<(String, Decimal)> {
+        let mut v: Vec<(String, Decimal)> = x
+            .map(|x| rows(x, "splits"))
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|r| s(r, "person").map(|p| (p.trim().to_lowercase(), d(r, "percent"))))
+            .collect();
+        v.sort();
+        v
+    };
+    if shares(old) != shares(Some(doc)) {
+        return Err(Error::field("splits", "a won deal's splits are changed by a Sales Manager; ask one, or reopen the deal"));
+    }
+    Ok(())
+}
+
 /// A plan: its people once each in lower case, at least one tier, no two starting at one place.
 pub struct PlanHook;
 

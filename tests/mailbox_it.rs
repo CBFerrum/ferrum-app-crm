@@ -76,7 +76,12 @@ async fn fresh_kernel() -> Arc<Kernel> {
 async fn drain(k: &Kernel) {
     for _ in 0..4 {
         let mut tx = k.db.system_tx().await.unwrap();
-        sqlx::query("update job set run_at = now() where status = 'queued'").execute(&mut *tx).await.unwrap();
+        // Only rows this statement can lock, and only those still in the future: another scenario's runner holding rows
+        // would deadlock a plain update of every workspace's jobs (40P01).
+        sqlx::query("update job set run_at = now() where id in (select id from job where status = 'queued' and run_at > now() for update skip locked)")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
         tx.commit().await.unwrap();
         while k.run_jobs_once(4).await.unwrap() > 0 {}
         while k.dispatch_outbox_once().await.expect("dispatch") > 0 {}

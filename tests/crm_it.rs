@@ -2692,13 +2692,27 @@ async fn commissions(k: &Arc<Kernel>) {
     assert_eq!((lines(&b), dec(&b["lines"][0]["share_percent"])), (vec![(d5.to_string(), n("400"), "Won".to_string())], n("40")));
     maria.submit("CommissionStatement", sa).await;
     maria.submit("CommissionStatement", sb).await;
-    anna.update("Opportunity", d5, json!({"splits": [{"person": "ben@comm.test", "percent": "50"}]})).await;
+    // crm-5b: the owner may not re-split their own won deal; a Sales Manager may (queue/crm.md 20 Nov: "Once the deal is Won,
+    // only a Sales Manager changes its splits"; this line was the owner's own edit before)
+    refused(
+        anna.k.update(&anna.ctx, "Opportunity", d5, obj(json!({"splits": [{"person": "ben@comm.test", "percent": "5"}]})), None).await,
+        "Sales Manager",
+    );
+    assert_eq!(dec(&anna.get("Opportunity", d5).await["splits"][0]["percent"]), n("40"), "unchanged");
+    anna.update("Opportunity", d5, json!({"title": "Shared, renamed"})).await;
+    maria.update("Opportunity", d5, json!({"splits": [{"person": "ben@comm.test", "percent": "50"}]})).await;
     let r = make(plan).await;
     let (sa, sb) = (made_for(&r, anna_s), made_for(&r, "ben@comm.test"));
     assert_eq!(lines(&maria.get("CommissionStatement", sa).await), [(d5.to_string(), n("-100"), "Changed".to_string())]);
     assert_eq!(lines(&maria.get("CommissionStatement", sb).await), [(d5.to_string(), n("100"), "Changed".to_string())]);
     maria.submit("CommissionStatement", sa).await;
     maria.submit("CommissionStatement", sb).await;
+
+    // a_won_deal_reopened_is_the_owners_again
+    anna.action("Opportunity", d5, "reopen", json!({})).await;
+    anna.update("Opportunity", d5, json!({"splits": [{"person": "ben@comm.test", "percent": "45"}]})).await;
+    anna.update("Opportunity", d5, json!({"splits": [{"person": "ben@comm.test", "percent": "50"}]})).await;
+    won(&anna, d5).await;
 
     // a_cancelled_statement_is_stated_again
     maria.k.cancel(&maria.ctx, "CommissionStatement", sb, None).await.expect("cancelled");
