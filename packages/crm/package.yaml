@@ -135,6 +135,7 @@ roles:
   - name: Sales Manager
     description: The whole team's CRM records, pipeline and quotations.
     permissions:
+      - {entity: LeadEngagement, read: true}
       - {entity: Lead, read: true, write: true, create: true, delete: true, export: true, import: true}
       - {entity: Opportunity, read: true, write: true, create: true, delete: true, export: true, import: true}
       - {entity: Activity, read: true, write: true, create: true, delete: true, export: true}
@@ -237,6 +238,8 @@ personal_data:
   - {entity: Activity, match: lead, erase: [subject, details, call_reason]}
   - {entity: Activity, match: contact, erase: [subject, details, call_reason]}
   # What a customer typed on their quotation's link (their name and reason), and a sequence's record of the person.
+  # What a lead opened or clicked in marketing mail (the campaign's name goes; the moment stays as a count).
+  - {entity: LeadEngagement, match: lead, erase: [source]}
   - {entity: Quotation, match: lead, erase: [answer_name, answer_detail]}
   - {entity: Quotation, match: contact, erase: [answer_name, answer_detail]}
   - {entity: SequenceEnrolment, match: lead, erase: [title, log]}

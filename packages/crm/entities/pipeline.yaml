@@ -131,6 +131,19 @@
         effect: transactional_action
         completion: "The lead is owned by the person the first assignment rule that takes it gives, and says which rule; with no rule that takes it, nothing changes"
         returns: {type: object, properties: {assigned_to: {type: [string, "null"]}, assignment_rule: {type: [string, "null"]}}}
+    # Told by Campaigns through crm.lead.record_engagement (nobody clicks it).
+    - name: record_engagement
+      label: Record Marketing Engagement
+      hidden: true
+      permission: write
+      params:
+        - {name: kind, type: select, options: [Email Opened, Email Clicked], required: true, label: Engagement}
+        - {name: source, type: data, label: Source, description: "The campaign's or journey's name, cut to 140 characters"}
+        - {name: occurred_at, type: datetime, required: true, label: Happened At, description: "When it happened; not in the future"}
+      contract:
+        effect: transactional_action
+        completion: "The engagement is kept on the lead and its score is worked out again, committed with this receipt; the lead's Last Touched and Last Contacted do not move"
+        returns: {type: object, properties: {score: {type: integer}}}
     - name: enrich
       label: Fill In Company Details
       permission: write

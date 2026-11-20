@@ -296,6 +296,7 @@ async fn scenario() {
     forecast(&k, &admin, &anna, &ben, &maria, tenant).await;
     record_types(&admin, &anna).await;
     company_details(&k, &admin, &anna, tenant).await;
+    engagement(&k, &admin, &anna, tenant).await;
     let _ = &team;
 }
 
@@ -1457,4 +1458,70 @@ async fn company_details(k: &Arc<Kernel>, admin: &U, anna: &U, tenant: Uuid) {
     assert!(!first.repeated && again.repeated, "{again:?}");
     assert_eq!(jobs(Some(agent)).await, 1);
     drain(k).await;
+}
+
+/// A marketing email opened or a link clicked, as Campaigns tells it (crm-interapp): kept once per key, added to the score,
+/// never contact by a person, refused when malformed or not allowed.
+async fn engagement(k: &Arc<Kernel>, admin: &U, anna: &U, tenant: Uuid) {
+    let lead = uid(&anna.insert("Lead", json!({"first_name": "Eve", "last_name": "Engaged", "email": "eve@engaged.test", "source": "Website"})).await);
+    let before = anna.get("Lead", lead).await;
+    let now = chrono::Utc::now().to_rfc3339();
+    let call = |who: &U, kind: &str, key: &str, at: &str, source: &str| {
+        let who = U { k: who.k.clone(), ctx: who.ctx.clone() };
+        let inv = ferrum_kernel::capability::Invocation::new(
+            "crm.lead.record_engagement",
+            json!({"id": lead.to_string(), "params": {"kind": kind, "source": source, "occurred_at": at}}),
+        )
+        .key(key);
+        async move { who.k.invoke(&who.ctx, inv).await }
+    };
+    let kept = |k: &Kernel| {
+        let tenant = tenant;
+        async move { scalar::<i64>(k, "select count(*) from e_lead_engagement where tenant_id = $1 and lead = $2", tenant, Some(lead)).await }
+    };
+    // an_open_is_kept_and_scored
+    let opened = call(anna, "Email Opened", "eng-open-1", &now, "Spring launch").await.expect("kept");
+    assert_eq!(opened.result["score"], json!(1), "{opened:?}");
+    assert_eq!(kept(k).await, 1);
+    // a_repeat_under_one_key_is_one_engagement
+    let again = call(anna, "Email Opened", "eng-open-1", &now, "Spring launch").await.expect("again");
+    assert!(!opened.repeated && again.repeated, "{again:?}");
+    assert_eq!(kept(k).await, 1, "kept once");
+    // a_click_adds_more
+    let clicked = call(anna, "Email Clicked", "eng-click-1", &now, "Spring launch").await.expect("click");
+    assert_eq!(clicked.result["score"], json!(4), "{clicked:?}");
+    let scored = anna.get("Lead", lead).await;
+    assert_eq!(scored["score"], json!(4));
+    assert!(scored["score_why"].as_str().unwrap().contains("marketing engagements"), "{}", scored["score_why"]);
+    // an_engagement_is_not_contact_by_a_person
+    assert_eq!(
+        (scored["last_touched_at"].clone(), scored["last_contacted_on"].clone(), scored["status"].clone()),
+        (before["last_touched_at"].clone(), before["last_contacted_on"].clone(), before["status"].clone()),
+        "an open is not a touch"
+    );
+    // an_old_engagement_counts_for_less
+    let old = (chrono::Utc::now() - chrono::Duration::days(28)).to_rfc3339();
+    let half = call(anna, "Email Clicked", "eng-click-2", &old, &"s".repeat(300)).await.expect("old click");
+    assert_eq!(half.result["score"], json!(5), "a click two half-lives ago is worth a quarter (3 -> 0.75): 4.75 rounds to 5: {half:?}");
+    let source: String = scalar(
+        k,
+        "select source from e_lead_engagement where tenant_id = $1 and lead = $2 and kind = 'Email Clicked' order by occurred_at asc limit 1",
+        tenant,
+        Some(lead),
+    )
+    .await;
+    assert_eq!(source.chars().count(), 140, "the source is cut");
+    // what_is_malformed_is_refused
+    let soon = (chrono::Utc::now() + chrono::Duration::hours(2)).to_rfc3339();
+    for (kind, at, needle) in [("Email Read", now.as_str(), "kind"), ("Email Opened", soon.as_str(), "future"), ("Email Opened", "yesterday", "date")] {
+        let r = call(anna, kind, &format!("eng-bad-{needle}"), at, "x").await;
+        assert!(r.is_err(), "{kind} {at}: {r:?}");
+    }
+    assert_eq!(kept(k).await, 3, "nothing was kept for them");
+    // a_caller_without_write_is_refused
+    let viewer = k.create_user(&admin.ctx, "viewer2@tier1.test", "Vi Two", Some(PASSWORD), &["CRM Viewer".to_string()], false).await.expect("viewer");
+    let viewer = U { ctx: k.load_ctx(tenant, viewer, None, "it".into()).await.expect("viewer ctx"), k: k.clone() };
+    let r = call(&viewer, "Email Opened", "eng-viewer", &now, "x").await;
+    assert!(r.is_err(), "{r:?}");
+    assert_eq!(kept(k).await, 3);
 }

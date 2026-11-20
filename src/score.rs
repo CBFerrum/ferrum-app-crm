@@ -111,7 +111,69 @@ pub(crate) async fn score(k: &Kernel, ctx: &Ctx, tx: &mut Tx, lead: &Doc) -> Res
             why.push(format!("{n} recent {} {:+}", if n == 1 { "activity" } else { "activities" }, added.round() as i64));
         }
     }
+    let open_points = settings.get("engagement_open_points").and_then(Value::as_i64).unwrap_or(1);
+    let click_points = settings.get("engagement_click_points").and_then(Value::as_i64).unwrap_or(3);
+    if let (Some(lid), true) = (id(lead, "id"), open_points > 0 || click_points > 0) {
+        // The newest 200: a flood of opens cannot grow a score without bound, and old ones are worth nothing by then.
+        let seen: Vec<(String, f64)> = sqlx::query_as(
+            "select kind, (extract(epoch from now() - occurred_at) / 86400)::float8 from e_lead_engagement \
+             where tenant_id = $1 and lead = $2 order by occurred_at desc limit 200",
+        )
+        .bind(ctx.tenant)
+        .bind(lid)
+        .fetch_all(&mut **tx)
+        .await?;
+        let ages = |kind: &str| seen.iter().filter(|(k, _)| k == kind).map(|(_, age)| *age).collect::<Vec<f64>>();
+        let (opens, clicks) = (ages("Email Opened"), ages("Email Clicked"));
+        let added = recent(open_points, half_life, &opens) + recent(click_points, half_life, &clicks);
+        if added.round() != 0.0 {
+            total += added;
+            let n = opens.len() + clicks.len();
+            why.push(format!("{n} marketing {} {:+}", if n == 1 { "engagement" } else { "engagements" }, added.round() as i64));
+        }
+    }
     Ok((total.round() as i64, why.join("; ")))
+}
+
+/// Campaigns' word that a lead opened a marketing email or clicked a link in it (`crm.lead.record_engagement`): kept as a
+/// `LeadEngagement` the score counts, and the score worked out again in this transaction. An engagement is not contact by
+/// a person, so the lead's Last Touched and Last Contacted are not moved. Once per caller's key: the gate answers a repeat.
+pub(crate) async fn record_engagement(hc: &mut HookCtx<'_>, lead: &Doc, params: &Value) -> Result<Value> {
+    let lid = id(lead, "id").ok_or_else(|| Error::internal("lead without id"))?;
+    let kind = match params.get("kind").and_then(Value::as_str) {
+        Some(k @ ("Email Opened" | "Email Clicked")) => k,
+        _ => return Err(Error::field("kind", "is Email Opened or Email Clicked")),
+    };
+    let at = params
+        .get("occurred_at")
+        .and_then(Value::as_str)
+        .and_then(|t| chrono::DateTime::parse_from_rfc3339(t.trim()).ok())
+        .ok_or_else(|| Error::field("occurred_at", "is a date and time"))?
+        .with_timezone(&Utc);
+    if at > Utc::now() + chrono::Duration::minutes(5) {
+        return Err(Error::field("occurred_at", "is not in the future"));
+    }
+    let source: String = params
+        .get("source")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(140)
+        .collect();
+    let mut e = Doc::new();
+    e.insert("lead".into(), json!(lid.to_string()));
+    e.insert("kind".into(), json!(kind));
+    e.insert("source".into(), if source.is_empty() { Value::Null } else { json!(source) });
+    e.insert("occurred_at".into(), json!(at.to_rfc3339_opts(SecondsFormat::Millis, true)));
+    let sctx = ferrum_domain::util::sys(hc.ctx);
+    hc.kernel.insert_tx(&sctx, hc.tx, "LeadEngagement", e).await?;
+    again(hc.kernel, &sctx, hc.tx, lid).await?;
+    let now = hc.kernel.get_tx(&sctx, hc.tx, "Lead", lid, false).await?;
+    Ok(json!({"score": now.get("score").and_then(Value::as_i64).unwrap_or(0)}))
 }
 
 fn now() -> String {
