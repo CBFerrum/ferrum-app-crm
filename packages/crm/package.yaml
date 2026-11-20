@@ -30,6 +30,10 @@ overlays:
             - {name: prospect, type: link, to: Prospect, label: New Prospect}
             - {name: title, type: data, label: Title or Role There}
             - {name: on, type: date, label: Since, description: "Today when empty: the day they left their company and started at the new one"}
+          contract:
+            effect: transactional_action
+            completion: "The contact's main company link ends on the day, one to the new company starts with their title there, and their customer or prospect and designation follow"
+            returns: {type: object, properties: {message: {type: string}, link: {type: [string, "null"]}}}
   - entity: Contact
     ops:
       - op: add_action
@@ -40,6 +44,10 @@ overlays:
           condition: "!doc.unsubscribed"
           params:
             - {name: sequence, type: link, to: Sequence, required: true, label: Sequence}
+          contract:
+            effect: transactional_action
+            completion: "The contact has an enrolment in the sequence, Active, its first step due after the sequence's first wait; what its steps send goes later by the platform's message path, which keeps consent and opt-out"
+            returns: {type: object, properties: {entity: {type: string}, id: {type: string, format: uuid, "x-ferrum-link": SequenceEnrolment}, number: {type: [string, "null"]}}}
   # A new contact is made from the top of the form: a name, then its emails and phones (the first row of each is
   # the primary one unless another is ticked, and the primary email and phone are filled from them). Primary Email
   # and Primary Phone are not on the form: they are read-only, and showed "-" where a person looked for an input.

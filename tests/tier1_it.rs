@@ -1309,7 +1309,8 @@ async fn company_details(k: &Arc<Kernel>, admin: &U, anna: &U, tenant: Uuid) {
     assert!(shipped["description"]["base"].as_str().unwrap().contains("provider.invalid"), "no provider named");
     assert_eq!(shipped["description"]["operations"]["lookup_company"]["inputs"], json!(["domain"]));
     let off: ConnectionInput =
-        serde_json::from_value(json!({"name": "crm_company_data", "label": shipped["label"], "description": shipped["description"], "enabled": false})).unwrap();
+        serde_json::from_value(json!({"name": "crm_company_data", "label": shipped["label"], "description": shipped["description"], "enabled": false}))
+            .unwrap();
     let id = k.save_connection_def(&admin.ctx, None, &off).await.expect("the description saves as shipped");
     let serve = |status: u16, body: Value| {
         let mut d = shipped["description"].clone();

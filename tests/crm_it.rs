@@ -2694,10 +2694,7 @@ async fn commissions(k: &Arc<Kernel>) {
     maria.submit("CommissionStatement", sb).await;
     // crm-5b: the owner may not re-split their own won deal; a Sales Manager may (queue/crm.md 20 Nov: "Once the deal is Won,
     // only a Sales Manager changes its splits"; this line was the owner's own edit before)
-    refused(
-        anna.k.update(&anna.ctx, "Opportunity", d5, obj(json!({"splits": [{"person": "ben@comm.test", "percent": "5"}]})), None).await,
-        "Sales Manager",
-    );
+    refused(anna.k.update(&anna.ctx, "Opportunity", d5, obj(json!({"splits": [{"person": "ben@comm.test", "percent": "5"}]})), None).await, "Sales Manager");
     assert_eq!(dec(&anna.get("Opportunity", d5).await["splits"][0]["percent"]), n("40"), "unchanged");
     anna.update("Opportunity", d5, json!({"title": "Shared, renamed"})).await;
     maria.update("Opportunity", d5, json!({"splits": [{"person": "ben@comm.test", "percent": "50"}]})).await;

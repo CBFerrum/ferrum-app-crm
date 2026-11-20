@@ -47,13 +47,8 @@ pub(crate) async fn ask(hc: &mut HookCtx<'_>, entity: &'static str, doc: &Doc) -
         let at = s(doc, "email").and_then(|e| e.trim().rsplit_once('@').map(|(_, d)| d.trim().to_lowercase()));
         if let Some(at) = at {
             let saved = crate::setting(hc.kernel, hc.ctx, hc.tx, "public_mail_domains").await?;
-            let shipped = hc
-                .ctx
-                .schema
-                .entity("CrmSettings")
-                .and_then(|e| e.field("public_mail_domains"))
-                .and_then(|f| f.default.clone())
-                .unwrap_or(Value::Null);
+            let shipped =
+                hc.ctx.schema.entity("CrmSettings").and_then(|e| e.field("public_mail_domains")).and_then(|f| f.default.clone()).unwrap_or(Value::Null);
             let list = saved.as_ref().and_then(Value::as_str).or(shipped.as_str()).unwrap_or_default();
             if !list.lines().any(|l| l.trim().to_lowercase() == at) {
                 by = domain(Some(&at));
@@ -99,7 +94,14 @@ impl JobHandler for Enrich {
             k,
             &Ctx::system_for(&ctx),
             Some("crm"),
-            &Call { connection: CONNECTION.into(), operation: "lookup_company".into(), inputs: json!({"domain": by}), key: None, entity: Some(entity.into()), record: Some(record) },
+            &Call {
+                connection: CONNECTION.into(),
+                operation: "lookup_company".into(),
+                inputs: json!({"domain": by}),
+                key: None,
+                entity: Some(entity.into()),
+                record: Some(record),
+            },
         )
         .await?;
         let (industries, sizes) = {
@@ -182,7 +184,9 @@ pub(crate) fn size_of<'a>(n: u64, options: &'a [String]) -> Option<&'a str> {
 /// trusted. Options and ranges are the schema's; anything else in the answer is ignored.
 pub(crate) fn check(out: &Value, entity: &str, industries: &[String], sizes: &[String]) -> Map<String, Value> {
     let mut ok = Map::new();
-    if entity == "Lead" && let Some(name) = text(out.get("name")) {
+    if entity == "Lead"
+        && let Some(name) = text(out.get("name"))
+    {
         ok.insert("organization_name".into(), json!(name));
     }
     if let Some(t) = text(out.get("industry"))
@@ -216,7 +220,10 @@ mod tests {
     fn sizes_are_read_from_the_options() {
         let o = sizes();
         let of = |n| size_of(n, &o);
-        assert_eq!((of(1), of(50), of(51), of(1000), of(1001), of(5_000_000)), (Some("1-10"), Some("11-50"), Some("51-200"), Some("501-1000"), Some("1001+"), Some("1001+")));
+        assert_eq!(
+            (of(1), of(50), of(51), of(1000), of(1001), of(5_000_000)),
+            (Some("1-10"), Some("11-50"), Some("51-200"), Some("501-1000"), Some("1001+"), Some("1001+"))
+        );
         assert_eq!(of(0), None);
     }
 
