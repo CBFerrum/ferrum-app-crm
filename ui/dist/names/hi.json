@@ -649,5 +649,12 @@
   "Your activities that are overdue": "आपकी विलंबित गतिविधियाँ",
   "Your deals with no next step": "आपकी डील जिनका कोई अगला कदम नहीं",
   "Your deals with nothing done lately": "आपकी डील जिन पर हाल में कुछ नहीं हुआ",
-  "Your new leads nobody has touched": "आपकी नई लीड जिन्हें किसी ने नहीं संभाला"
+  "Your new leads nobody has touched": "आपकी नई लीड जिन्हें किसी ने नहीं संभाला",
+  "Fill In Company Details": "कंपनी का विवरण भरें",
+  "Look this organization up by its domain and fill in what is empty? Only the domain is sent.": "इस संगठन को उसके डोमेन से खोजें और जो खाली है उसे भरें? केवल डोमेन भेजा जाता है।",
+  "Company Details": "कंपनी का विवरण",
+  "Look Up Company Details by Domain": "डोमेन से कंपनी का विवरण खोजें",
+  "Offers Fill In Company Details on leads and prospects. Needs the connection Company details by domain set up and turned on; only the organization's domain is sent to it": "लीड और प्रॉस्पेक्ट पर «कंपनी का विवरण भरें» देता है। «डोमेन से कंपनी का विवरण» कनेक्शन सेट और चालू होना चाहिए; उसे केवल संगठन का डोमेन भेजा जाता है",
+  "Public Mail Services": "सार्वजनिक मेल सेवाएँ",
+  "One domain a line. A lead's address at one of these says nothing about a company, so it is never looked up": "हर पंक्ति में एक डोमेन। इनमें से किसी पर लीड का पता किसी कंपनी के बारे में कुछ नहीं बताता, इसलिए उसे कभी नहीं खोजा जाता"
 }
