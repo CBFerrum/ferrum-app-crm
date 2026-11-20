@@ -51,7 +51,7 @@ pub(crate) async fn ask(hc: &mut HookCtx<'_>, entity: &'static str, doc: &Doc) -
                 hc.ctx.schema.entity("CrmSettings").and_then(|e| e.field("public_mail_domains")).and_then(|f| f.default.clone()).unwrap_or(Value::Null);
             let list = saved.as_ref().and_then(Value::as_str).or(shipped.as_str()).unwrap_or_default();
             if !list.lines().any(|l| l.trim().to_lowercase() == at) {
-                by = domain(Some(&at));
+                by = domain(Some(at.as_str()));
             }
         }
     }
@@ -167,7 +167,7 @@ fn decimal(v: Option<&Value>) -> Option<Decimal> {
 }
 
 /// The option whose range holds `n`: "a-b" holds a to b, "n+" holds n and above.
-pub(crate) fn size_of<'a>(n: u64, options: &'a [String]) -> Option<&'a str> {
+pub(crate) fn size_of(n: u64, options: &[String]) -> Option<&str> {
     options.iter().map(String::as_str).find(|o| {
         let o = o.trim();
         if let Some(from) = o.strip_suffix('+') {
@@ -202,7 +202,7 @@ pub(crate) fn check(out: &Value, entity: &str, industries: &[String], sizes: &[S
     if let Some(r) = decimal(out.get("annual_revenue")).filter(|r| !r.is_sign_negative() && *r <= Decimal::from(1_000_000_000_000_000u64)) {
         ok.insert("annual_revenue".into(), json!(r.normalize().to_string()));
     }
-    if let Some(w) = text(out.get("website")).filter(|w| (w.starts_with("https://") || w.starts_with("http://")) && domain(Some(w)).is_some()) {
+    if let Some(w) = text(out.get("website")).filter(|w| (w.starts_with("https://") || w.starts_with("http://")) && domain(Some(w.as_str())).is_some()) {
         ok.insert("website".into(), json!(w));
     }
     ok
@@ -236,7 +236,7 @@ mod tests {
         let c = check(&good, "Lead", &industries, &sizes());
         assert_eq!(
             Value::Object(c),
-            json!({"organization_name": "Acme Corp", "industry": "Manufacturing", "company_size": "51-200", "annual_revenue": "25000000.50", "website": "https://acme.test"})
+            json!({"organization_name": "Acme Corp", "industry": "Manufacturing", "company_size": "51-200", "annual_revenue": "25000000.5", "website": "https://acme.test"})
         );
         assert!(!check(&good, "Prospect", &industries, &sizes()).contains_key("organization_name"), "a prospect's name stays");
         for control in [json!({"name": "A\u{0}B"}), json!({"name": "A\nB"}), json!({"name": "   "})] {

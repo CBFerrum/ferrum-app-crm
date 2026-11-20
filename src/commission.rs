@@ -261,7 +261,8 @@ pub(crate) fn check_splits(doc: &mut Doc, caller: &str) -> Result<()> {
 /// own share after the win. Before it is won the owner may, as ever; a won deal reopened is the owner's again (its saved
 /// status is no longer Won, so the new status decides: a save that wins and re-splits at once is refused too).
 pub(crate) fn check_won_splits(ctx: &ferrum_kernel::Ctx, old: Option<&Doc>, doc: &Doc) -> Result<()> {
-    if s(doc, "status") != Some("Won") || ctx.is_system || ctx.has_role("Sales Manager") {
+    // A save that does not carry the splits at all leaves them as they are.
+    if s(doc, "status") != Some("Won") || ctx.is_system || ctx.has_role("Sales Manager") || !doc.contains_key("splits") {
         return Ok(());
     }
     let shares = |x: Option<&Doc>| -> Vec<(String, Decimal)> {
