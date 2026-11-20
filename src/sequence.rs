@@ -407,8 +407,8 @@ fn link(a: &mut Doc, who: Person, owner: Option<&str>) {
 
 /// Mail's operation for a mail another app makes (the `uses` of the package `crm_comms`, which needs the same range).
 const MAIL_OPERATION: &str = "comms.communication.create";
-/// The package that lets a sequence's mail go through Mail. (`call_tx` runs Mail's create as the system for the person, so
-/// Mail's checks of the headers a person or an agent gives, which skip the system, do not apply: the pair is the platform's own.)
+/// The package that lets a sequence's mail go through Mail. (`call_tx` runs Mail's create as the system for the person; Mail
+/// checks the headers for every caller, so the pair, the platform's own, is checked too.)
 const MAIL_PACKAGE: &str = "crm_comms";
 /// The one-click unsubscribe header pair (RFC 8058) as sequence mail has always carried it: the platform's rendering names
 /// them, Mail's allow-list takes them, and they are given as Mail's `headers` map. Their names live here and nowhere else.
