@@ -546,6 +546,7 @@ packages/crm/     entities (pipeline, quotation, accounts, sequences, forecast, 
                   roles, print format, messages, documents, connections, seed data, SQL
 packages/crm_erp/ the connector: ERP taxes and Create Sales Order on a quotation
 connectors/erp/   the same connector as a separate manifest
+connectors/comms/ the connector with Mail (package crm_comms): a sequence's mail through Mail's own operation
 src/              Rust: hooks and actions for leads, deals, quotations, sequences, forecasts,
                   filing, reminders, scoring, assignment, targets, consent, reports
 ui/               its own interface (React and Vite), built into ui/dist

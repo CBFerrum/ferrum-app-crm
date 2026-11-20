@@ -86,7 +86,9 @@ async fn fresh_kernel() -> Arc<Kernel> {
     for source in ferrum_app_erp::reports() {
         ferrum_domain::reports::add_source(source);
     }
-    ferrum_app_crm::register(&mut hooks);
+    let crm_packages: Vec<String> = ferrum_app_crm::packages().unwrap().iter().map(|p| p.name().to_string()).collect();
+    hooks.app("crm", &crm_packages, ferrum_app_crm::register);
+    hooks.own("crm", &crm_packages);
     for source in ferrum_app_crm::reports() {
         ferrum_domain::reports::add_source(source);
     }

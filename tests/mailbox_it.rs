@@ -62,7 +62,9 @@ async fn fresh_kernel() -> Arc<Kernel> {
     let mut hooks = HookRegistry::default();
     ferrum_domain::register(&mut hooks);
     hooks.app("erp", &[], ferrum_app_erp::register);
-    ferrum_app_crm::register(&mut hooks);
+    let crm_packages: Vec<String> = ferrum_app_crm::packages().unwrap().iter().map(|p| p.name().to_string()).collect();
+    hooks.app("crm", &crm_packages, ferrum_app_crm::register);
+    hooks.own("crm", &crm_packages);
     hooks.app("comms", &[], ferrum_app_comms::register);
     for source in ferrum_app_erp::reports().into_iter().chain(ferrum_app_crm::reports()) {
         ferrum_domain::reports::add_source(source);
@@ -107,7 +109,7 @@ async fn scenario() {
             admin_email: "admin@mailbox.test".into(),
             admin_password: PASSWORD.into(),
             admin_name: None,
-            packages: vec!["crm".into(), "crm_erp".into(), "comms".into()],
+            packages: vec!["crm".into(), "crm_erp".into(), "comms".into(), "crm_comms".into()],
             settings: Some(json!({"timezone": "Etc/UTC"})),
         })
         .await

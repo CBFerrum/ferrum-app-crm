@@ -1,0 +1,16 @@
+# CRM's connector with Mail: a sequence's mail goes out through Mail's own operation, as a mail of Mail's. Offered where
+# both apps are installed; ships with CRM.
+id: crm-comms
+name: CRM and Mail
+version: 0.1.0
+publisher: cbferrum
+summary: A sequence's mail sent through Mail, threaded, with the one-click unsubscribe header
+categories: [crm, sales]
+license: AGPL-3.0-only
+homepage: https://github.com/CBFerrum/ferrum-app-crm
+support: https://github.com/CBFerrum/ferrum-app-crm/issues
+runtime: native
+platform: ">=0.4.0, <0.5"
+requires: {crm: ">=0.21", comms: ">=0.32"}
+packages: [crm_comms]
+uninstall: ask

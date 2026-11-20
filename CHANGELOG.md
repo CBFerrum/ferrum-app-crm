@@ -18,6 +18,13 @@ Package `crm` 0.13.0. Needs the same platform as 0.16.0. No interface change (ge
   lead opened or clicked a marketing email as a Lead Engagement (Campaigns' key makes it once) and works its score out
   again: Points for an Opened Marketing Email and Points for a Clicked Link in CRM Settings, halved by the activity
   half-life, the newest 200 counted. It never moves Last Touched or Last Contacted.
+- **Reports read what the caller reads.** A report refuses a filter or a grouping on a field the caller may not read, uses the
+  first grouping they may read when none was chosen (and refuses a caller who may read none), and leaves out the columns of
+  fields they may not read, with their values in rows and totals.
+- **Mail through Mail's gate.** The package `crm_comms` (needs Mail 0.32 or later with `headers` in its create) lets a
+  sequence's mail go out by `comms.communication.create`, called as CRM in the enrolment's transaction once per enrolment
+  and step, with the one-click unsubscribe header pair unchanged. CRM no longer links Mail's crate (a test dependency only).
+  Without the package a sequence's mail goes through the platform's message channels, as it did where Mail was absent.
 - **Contracts.** Every visible action carries its contract (effect, completion, returns).
 - Database: a table `e_lead_engagement`.
 
