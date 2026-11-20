@@ -53,3 +53,21 @@ makes none twice; no body anywhere.
    blanks (address, scopes, client id) that a form fills would be safer.
 6. **Inbound pushes** (a provider telling the workspace a message arrived) map one entity per connection and each
    provider has its own verification and shape: not shipped.
+
+# Company details by domain
+
+CRM offers a third connection, **Company details by domain**, turned off, on a placeholder address
+(`https://provider.invalid/api`) with a bearer key (the secret `api_key`, which the workspace gives; CRM never reads it). Its one
+operation, `lookup_company`, is a GET of `/companies` with the query `domain`, and `inputs: [domain]`: the platform refuses
+any other input, so only a domain can leave. A workspace edits the description (Administration, Connections) for its
+provider: the address, the path and query, and the pointers under `result`. The names on the left of `result`
+(`name`, `industry`, `employees`, `annual_revenue`, `website`) are CRM's and stay; what they point at is the provider's.
+
+What CRM reads from the answer: `name` (a lead's organization), `industry` (kept only if it is one of the field's options,
+in any case), `employees` (a whole number, put into the field's own size range), `annual_revenue` (a decimal from 0 to
+10^15), `website` (begins with http or https). Texts over 140 characters or with control characters are dropped, and so is
+anything else the provider sends. Only fields that are empty on the record are filled.
+
+Turn on **Look Up Company Details by Domain** in CRM Settings, then press **Fill In Company Details** on a lead or a
+prospect. No provider ships and none was tried: the test (`tests/tier1_it.rs`, `company_details`) runs this against the
+platform's test connection, which answers from the fixture written beside each operation.

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.0
+
+Package `crm` 0.13.0. Needs the same platform as 0.16.0. No interface change (generic forms and CRM Settings).
+
+- **Company details from a domain.** Fill In Company Details on a lead and a prospect (switched on in CRM Settings,
+  Look Up Company Details by Domain) queues a job that asks the connection Company details by domain, which arrives
+  turned off on a placeholder address with no secret and which a workspace describes for its provider. Only the domain
+  is sent: a website's, or for a lead the part after the @ of an address, unless it is one of Public Mail Services
+  (a line each in CRM Settings). The answer is outside input and is checked field by field: texts of at most 140
+  characters without control characters, an industry only if it is one of the field's options, an employee count into
+  the field's own size range, a revenue within bounds, a website that begins with http or https. Only fields that were
+  empty when the job wrote (under the record's lock, as the person who asked) are filled. One look-up per record while
+  one is queued or running; a provider's no ends the job and writes nothing. No provider ships.
+- **A won deal's splits** are changed only by a Sales Manager; a deal reopened is its owner's again.
+- **Marketing engagements.** `crm.lead.record_engagement` (a hidden action, for Campaigns through `uses`) keeps that a
+  lead opened or clicked a marketing email as a Lead Engagement (Campaigns' key makes it once) and works its score out
+  again: Points for an Opened Marketing Email and Points for a Clicked Link in CRM Settings, halved by the activity
+  half-life, the newest 200 counted. It never moves Last Touched or Last Contacted.
+- **Contracts.** Every visible action carries its contract (effect, completion, returns).
+- Database: a table `e_lead_engagement`.
+
 ## 0.20.0
 
 Package `crm` 0.12.0. Needs the same platform as 0.16.0. No interface change (generic forms; the deal form shows
