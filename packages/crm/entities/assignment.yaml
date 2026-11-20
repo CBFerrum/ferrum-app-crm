@@ -57,9 +57,14 @@
        description: "Mail received from an address CRM does not know (and that is not a person of the workspace or an automatic sender) makes a lead, from the sender's name and address"}
     - {name: forecast_period, type: select, options: [Month, Quarter, Year], default: Month, label: Forecast Period, description: "The period of the snapshots CRM takes of each owner's forecast"}
     - {name: forecast_snapshot_days, type: int, default: 7, min: 0, max: 365, label: Forecast Snapshot Every (Days), description: "Zero takes none"}
+    - {name: company_lookup, type: check, default: false, label: Look Up Company Details by Domain,
+       description: "Offers Fill In Company Details on leads and prospects. Needs the connection Company details by domain set up and turned on; only the organization's domain is sent to it"}
+    - {name: public_mail_domains, type: text, default: "gmail.com\ngooglemail.com\noutlook.com\nhotmail.com\nlive.com\nyahoo.com\nicloud.com\nproton.me\nprotonmail.com\naol.com\ngmx.com\nmail.com\nzoho.com\nyandex.com",
+       label: Public Mail Services, description: "One domain a line. A lead's address at one of these says nothing about a company, so it is never looked up"}
   form:
     - {label: Reminders, fields: [overdue_activity_hours, untouched_lead_hours, quiet_deal_days, no_next_step_days]}
     - {label: Lead Scoring, fields: [activity_points, activity_half_life_days]}
     - {label: Quotations, fields: [quote_link_shows, quote_link_code, order_on_accept]}
     - {label: Mail and Calendar, fields: [file_communications, unknown_sender_lead]}
     - {label: Forecast, fields: [forecast_period, forecast_snapshot_days]}
+    - {label: Company Details, fields: [company_lookup, public_mail_domains]}

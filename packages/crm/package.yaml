@@ -426,6 +426,25 @@ connections:
               subject: "has(item.subject) ? item.subject : null"
               communication_date: "has(item.received_at) ? item.received_at : null"
               in_reply_to: "has(item.in_reply_to) ? item.in_reply_to : null"
+  # Company details by domain (CRM-14). Arrives turned off, with a placeholder address and no secret: a workspace
+  # fills in its provider's address, path and the pointers under `result` (the names on the left are CRM's and
+  # stay), and gives the key. Only a domain is sent. src/enrich.rs reads the result by these names.
+  - name: crm_company_data
+    label: Company details by domain (a provider's HTTP API)
+    description:
+      base: https://provider.invalid/api
+      auth: {type: bearer, secret: api_key}
+      apps: [crm]
+      timeout_ms: 15000
+      max_bytes: 262144
+      operations:
+        lookup_company:
+          label: A company's details by its domain
+          method: GET
+          path: /companies
+          query: {domain: "{{ inputs.domain }}"}
+          inputs: [domain]
+          result: {name: /name, industry: /industry, employees: /employees, annual_revenue: /annual_revenue, website: /website}
   - name: crm_personal_mailbox
     label: A person's own mailbox and calendar (a provider's HTTP API)
     description:

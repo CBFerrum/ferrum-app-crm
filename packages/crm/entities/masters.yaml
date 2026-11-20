@@ -154,6 +154,15 @@
     - {name: parent_prospect, type: link, to: Prospect, label: Parent Account, in_filter: true, description: "The group or head office it belongs to"}
     - {name: customer, type: link, to: Customer, read_only: true, no_copy: true, in_filter: true, description: Set when one of its leads is converted}
     - {name: notes, type: text}
+  actions:
+    - name: enrich
+      label: Fill In Company Details
+      permission: write
+      confirm: "Look this organization up by its domain and fill in what is empty? Only the domain is sent."
+      contract:
+        effect: transactional_action
+        completion: "A look-up of the organization's domain is queued. When its job ends, the record's empty company fields hold what the provider answered and passed CRM's checks; fields that had a value are as they were"
+        returns: {type: object, properties: {job: {type: string, format: uuid}, domain: {type: string}}}
   list: {columns: [prospect_name, industry, territory, assigned_to], sort: prospect_name asc}
 
 - name: ProductRule

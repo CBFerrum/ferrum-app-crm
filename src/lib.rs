@@ -11,6 +11,7 @@ mod activity;
 mod assign;
 mod commission;
 mod consent;
+mod enrich;
 mod filing;
 mod forecast;
 mod lead;
@@ -58,6 +59,7 @@ pub fn register(hooks: &mut HookRegistry) {
     hooks.scoped(&["crm".to_string()], |h| {
         h.register("Contact", Arc::new(accounts::ContactHook));
     });
+    hooks.add_job_handler(Arc::new(enrich::Enrich));
     hooks.add_site("crm", Arc::new(remind::CrmSite));
     hooks.add_personal_held(Arc::new(consent::ConsentHeld));
     hooks.add_event_sink(Arc::new(accounts::Departures));

@@ -6,6 +6,7 @@
 //! (Support's) Ticket that CRM reads, as Mail and Support declare them.
 
 use ferrum_kernel::action_link::LinkSpec;
+use ferrum_kernel::connections::ConnectionInput;
 use ferrum_kernel::tenant::NewTenant;
 use ferrum_kernel::{Ctx, Db, DbConfig, Doc, Error, HookRegistry, Kernel, KernelSettings, ListQuery};
 use ferrum_meta::Catalog;
@@ -294,6 +295,7 @@ async fn scenario() {
     sequences(&k, &admin, &anna, tenant).await;
     forecast(&k, &admin, &anna, &ben, &maria, tenant).await;
     record_types(&admin, &anna).await;
+    company_details(&k, &admin, &anna, tenant).await;
     let _ = &team;
 }
 
@@ -521,6 +523,8 @@ async fn sql(k: &Kernel, q: &str, tenant: Uuid, record: Uuid) {
 }
 
 async fn drain(k: &Kernel) {
+    // Jobs due now (a look-up queued a moment ago is); never a statement that makes every workspace's jobs due.
+    while k.run_jobs_once(4).await.expect("jobs") > 0 {}
     while k.dispatch_outbox_once().await.expect("dispatch") > 0 {}
 }
 
@@ -1292,4 +1296,162 @@ async fn prospect_activities(admin: &U, anna: &U) {
     let mut seen: Vec<String> = t["events"].as_array().unwrap().iter().filter_map(|e| e["title"].as_str().map(str::to_string)).collect();
     seen.sort();
     assert_eq!(seen, ["Straight on the prospect", "Through the lead"], "the prospect's own timeline");
+}
+
+/// Company details from a domain (crm-6): the connection arrives off and asks for a domain only; a look-up fills only what is
+/// empty, with what passed CRM's checks; one at a time per record; refused for who may not write; a provider's no leaves it alone.
+async fn company_details(k: &Arc<Kernel>, admin: &U, anna: &U, tenant: Uuid) {
+    // the_connection_arrives_off_and_asks_for_a_domain_only
+    let offered = k.connection_defs(&admin.ctx).await.unwrap();
+    let shipped = offered.iter().find(|c| c["name"] == "crm_company_data").unwrap_or_else(|| panic!("offered: {offered:?}")).clone();
+    assert_eq!((shipped["enabled"].clone(), shipped["id"].clone(), shipped["offered"].clone()), (json!(false), Value::Null, json!(true)));
+    assert_eq!(shipped["source"], json!("package:crm"));
+    assert!(shipped["description"]["base"].as_str().unwrap().contains("provider.invalid"), "no provider named");
+    assert_eq!(shipped["description"]["operations"]["lookup_company"]["inputs"], json!(["domain"]));
+    let off: ConnectionInput =
+        serde_json::from_value(json!({"name": "crm_company_data", "label": shipped["label"], "description": shipped["description"], "enabled": false})).unwrap();
+    let id = k.save_connection_def(&admin.ctx, None, &off).await.expect("the description saves as shipped");
+    let serve = |status: u16, body: Value| {
+        let mut d = shipped["description"].clone();
+        d["test"] = json!(true);
+        d["operations"]["lookup_company"]["fixture"] = json!({"status": status, "body": body});
+        let input: ConnectionInput =
+            serde_json::from_value(json!({"name": "crm_company_data", "label": shipped["label"], "description": d, "enabled": true})).unwrap();
+        let k = k.clone();
+        let ctx = admin.ctx.clone();
+        async move { k.save_connection_def(&ctx, Some(id), &input).await.expect("the test variant") }
+    };
+    let jobs = |record: Option<Uuid>| async move {
+        scalar::<i64>(
+            k,
+            "select count(*) from job where tenant_id = $1 and kind = 'crm.enrich' and ($2::uuid is null or payload->>'id' = $2::text)",
+            tenant,
+            record,
+        )
+        .await
+    };
+    let job_state = |job: &Value| {
+        let job: Uuid = job.as_str().unwrap().parse().unwrap();
+        async move {
+            let status = scalar::<String>(k, "select status from job where tenant_id = $1 and id = $2", tenant, Some(job)).await;
+            let result = scalar::<String>(k, "select coalesce(result::text, 'null') from job where tenant_id = $1 and id = $2", tenant, Some(job)).await;
+            (status, serde_json::from_str::<Value>(&result).unwrap())
+        }
+    };
+    let lead = |first: &str, extra: Value| {
+        let mut v = json!({"first_name": first, "last_name": "Lookup", "source": "Website"});
+        v.as_object_mut().unwrap().extend(extra.as_object().cloned().unwrap());
+        let anna = U { k: anna.k.clone(), ctx: anna.ctx.clone() };
+        async move { uid(&anna.insert("Lead", v).await) }
+    };
+    let press = |who: &U, entity: &str, record: Uuid| {
+        let who = U { k: who.k.clone(), ctx: who.ctx.clone() };
+        let entity = entity.to_string();
+        async move { who.k.run_action(&who.ctx, &entity, record, "enrich", json!({})).await }
+    };
+    let acme = json!({"name": "Acme Corp", "industry": "manufacturing", "employees": 180, "annual_revenue": "25000000", "website": "https://orbit.test"});
+    serve(200, acme.clone()).await;
+
+    // it_is_refused_until_switched_on
+    let settings = uid(&admin.one("CrmSettings", json!({})).await);
+    let pat = lead("Pat", json!({"email": "pat@orbit.test"})).await;
+    refused(press(anna, "Lead", pat).await, "switched off");
+    assert_eq!(jobs(None).await, 0, "no job exists");
+    admin.update("CrmSettings", settings, json!({"company_lookup": true})).await;
+
+    // a_lead_is_filled_from_its_emails_domain
+    let answer = anna.action("Lead", pat, "enrich", json!({})).await;
+    assert_eq!(answer["domain"], json!("orbit.test"), "{answer}");
+    drain(k).await;
+    let filled = anna.get("Lead", pat).await;
+    assert_eq!(
+        (
+            filled["organization_name"].clone(),
+            filled["industry"].clone(),
+            filled["company_size"].clone(),
+            dec(&filled["annual_revenue"]),
+            filled["website"].clone()
+        ),
+        (json!("Acme Corp"), json!("Manufacturing"), json!("51-200"), n("25000000"), json!("https://orbit.test"))
+    );
+    assert_eq!(job_state(&answer["job"]).await.1, json!({"filled": ["annual_revenue", "company_size", "industry", "organization_name", "website"]}));
+    let trail = anna.k.audit_trail(&anna.ctx, "Lead", pat).await.unwrap();
+    let said = serde_json::to_string(&trail).unwrap();
+    assert!(said.contains("enrich") && said.contains("orbit.test"), "its audit trail names the look-up and the domain: {said}");
+
+    // what_was_typed_stays
+    let typed = lead("Typed", json!({"industry": "Retail", "website": "https://typed.test"})).await;
+    anna.action("Lead", typed, "enrich", json!({})).await;
+    drain(k).await;
+    let kept = anna.get("Lead", typed).await;
+    assert_eq!((kept["industry"].clone(), kept["website"].clone()), (json!("Retail"), json!("https://typed.test")), "what a person typed stays");
+    assert_eq!((kept["organization_name"].clone(), kept["company_size"].clone()), (json!("Acme Corp"), json!("51-200")), "only what was empty fills");
+
+    // a_public_mail_address_is_not_looked_up
+    let gmail = lead("Gee", json!({"email": "gee.lookup@gmail.com"})).await;
+    refused(press(anna, "Lead", gmail).await, "website");
+    anna.update("Lead", gmail, json!({"website": "https://www.gadget.test/shop"})).await;
+    assert_eq!(anna.action("Lead", gmail, "enrich", json!({})).await["domain"], json!("gadget.test"), "the website's domain is used");
+    drain(k).await;
+
+    // what_the_provider_says_is_checked
+    serve(
+        200,
+        json!({"name": "x".repeat(500), "industry": "Not An Option", "employees": "many", "annual_revenue": -5, "website": "javascript:alert(1)", "extra": {"x": 1}}),
+    )
+    .await;
+    let odd = lead("Odd", json!({"email": "odd@checked.test"})).await;
+    let job = anna.action("Lead", odd, "enrich", json!({})).await["job"].clone();
+    drain(k).await;
+    let same = anna.get("Lead", odd).await;
+    assert!(["organization_name", "industry", "company_size", "annual_revenue", "website"].iter().all(|f| same[*f].is_null()), "{same:?}");
+    assert_eq!(job_state(&job).await, ("done".to_string(), json!({"filled": []})));
+
+    // pressing_twice_looks_up_once
+    serve(200, acme.clone()).await;
+    let twice = lead("Twice", json!({"email": "twice@orbit.test"})).await;
+    let (a, b) = (anna.action("Lead", twice, "enrich", json!({})).await, anna.action("Lead", twice, "enrich", json!({})).await);
+    assert_eq!(a["job"], b["job"], "the second press gets the first's job");
+    assert_eq!(jobs(Some(twice)).await, 1);
+    drain(k).await;
+    refused(press(anna, "Lead", twice).await, "already filled in");
+
+    // a_viewer_cannot_look_up
+    let viewer = k.create_user(&admin.ctx, "viewer@tier1.test", "Vi Viewer", Some(PASSWORD), &["CRM Viewer".to_string()], false).await.expect("viewer");
+    let viewer = U { ctx: k.load_ctx(tenant, viewer, None, "it".into()).await.expect("viewer ctx"), k: k.clone() };
+    let fresh = lead("Fresh", json!({"email": "fresh@orbit.test"})).await;
+    let before = jobs(None).await;
+    let r = press(&viewer, "Lead", fresh).await;
+    assert!(matches!(r, Err(Error::Forbidden(_) | Error::NotFound(_))), "{r:?}");
+    assert_eq!(jobs(None).await, before, "no job");
+
+    // a_prospect_is_filled_by_its_website
+    let prospect = uid(&admin.insert("Prospect", json!({"prospect_name": "Prospect Lookup Ltd", "website": "https://www.prospectco.test/about"})).await);
+    let answer = admin.action("Prospect", prospect, "enrich", json!({})).await;
+    assert_eq!(answer["domain"], json!("prospectco.test"));
+    drain(k).await;
+    let p = admin.get("Prospect", prospect).await;
+    assert_eq!(
+        (p["prospect_name"].clone(), p["industry"].clone(), p["company_size"].clone(), dec(&p["annual_revenue"])),
+        (json!("Prospect Lookup Ltd"), json!("Manufacturing"), json!("51-200"), n("25000000")),
+        "its name stays"
+    );
+
+    // a_provider_that_says_no_leaves_the_record_alone
+    serve(404, json!({})).await;
+    let no = lead("Nope", json!({"email": "nope@orbit.test"})).await;
+    let job = anna.action("Lead", no, "enrich", json!({})).await["job"].clone();
+    drain(k).await;
+    assert_eq!(job_state(&job).await.0, "failed");
+    assert!(anna.get("Lead", no).await["organization_name"].is_null());
+
+    // agent: one effect key, one job
+    serve(200, acme).await;
+    let agent = lead("Agent", json!({"email": "agent@orbit.test"})).await;
+    let call = || ferrum_kernel::capability::Invocation::new("crm.lead.enrich", json!({"id": agent.to_string(), "params": {}})).key("enrich-k1");
+    let first = k.invoke(&anna.ctx, call()).await.expect("invoked");
+    let again = k.invoke(&anna.ctx, call()).await.expect("again");
+    assert!(!first.repeated && again.repeated, "{again:?}");
+    assert_eq!(jobs(Some(agent)).await, 1);
+    drain(k).await;
 }

@@ -84,6 +84,7 @@ impl DocHook for LeadHook {
             "undo_conversion" => undo_conversion(hc, doc).await.map(Some),
             "make_opportunity" => make_opportunity(hc, doc).await.map(Some),
             "assign_by_rules" => assign::assign_by_rules(hc, doc).await.map(Some),
+            "enrich" => crate::enrich::ask(hc, "Lead", doc).await.map(Some),
             "enrol_in_sequence" => {
                 let lead = id(doc, "id").ok_or_else(|| Error::internal("lead without id"))?;
                 crate::sequence::enrol(hc, crate::filing::Person { entity: "Lead", id: lead }, params).await.map(Some)

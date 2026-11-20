@@ -525,4 +525,10 @@ impl DocHook for ProspectHook {
         set(doc, "allow_duplicate", false);
         Ok(())
     }
+    async fn action(&self, hc: &mut HookCtx<'_>, name: &str, doc: &Doc, _params: &Value) -> Result<Option<Value>> {
+        match name {
+            "enrich" => crate::enrich::ask(hc, "Prospect", doc).await.map(Some),
+            _ => Ok(None),
+        }
+    }
 }

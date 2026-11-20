@@ -114,6 +114,15 @@
       permission: write
       condition: "doc.status == 'New' || doc.status == 'Contacted' || doc.status == 'Qualified'"
       confirm: "Give this lead to the person its assignment rules choose?"
+    - name: enrich
+      label: Fill In Company Details
+      permission: write
+      condition: "doc.status == 'New' || doc.status == 'Contacted' || doc.status == 'Qualified'"
+      confirm: "Look this organization up by its domain and fill in what is empty? Only the domain is sent."
+      contract:
+        effect: transactional_action
+        completion: "A look-up of the organization's domain is queued. When its job ends, the record's empty company fields hold what the provider answered and passed CRM's checks; fields that had a value are as they were"
+        returns: {type: object, properties: {job: {type: string, format: uuid}, domain: {type: string}}}
   list: {columns: [number, lead_name, organization_name, status, assigned_to, score, next_follow_up], sort: created_at desc}
 
 - name: OpportunityItem
