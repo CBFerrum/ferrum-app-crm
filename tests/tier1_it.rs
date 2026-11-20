@@ -1477,18 +1477,15 @@ async fn engagement(k: &Arc<Kernel>, admin: &U, anna: &U, tenant: Uuid) {
         .key(key);
         async move { who.k.invoke(&who.ctx, inv).await }
     };
-    let kept = |k: &Kernel| {
-        let tenant = tenant;
-        async move { scalar::<i64>(k, "select count(*) from e_lead_engagement where tenant_id = $1 and lead = $2", tenant, Some(lead)).await }
-    };
+    let kept = || async move { scalar::<i64>(k, "select count(*) from e_lead_engagement where tenant_id = $1 and lead = $2", tenant, Some(lead)).await };
     // an_open_is_kept_and_scored
     let opened = call(anna, "Email Opened", "eng-open-1", &now, "Spring launch").await.expect("kept");
     assert_eq!(opened.result["score"], json!(1), "{opened:?}");
-    assert_eq!(kept(k).await, 1);
+    assert_eq!(kept().await, 1);
     // a_repeat_under_one_key_is_one_engagement
     let again = call(anna, "Email Opened", "eng-open-1", &now, "Spring launch").await.expect("again");
     assert!(!opened.repeated && again.repeated, "{again:?}");
-    assert_eq!(kept(k).await, 1, "kept once");
+    assert_eq!(kept().await, 1, "kept once");
     // a_click_adds_more
     let clicked = call(anna, "Email Clicked", "eng-click-1", &now, "Spring launch").await.expect("click");
     assert_eq!(clicked.result["score"], json!(4), "{clicked:?}");
@@ -1519,11 +1516,11 @@ async fn engagement(k: &Arc<Kernel>, admin: &U, anna: &U, tenant: Uuid) {
         let r = call(anna, kind, &format!("eng-bad-{needle}"), at, "x").await;
         assert!(r.is_err(), "{kind} {at}: {r:?}");
     }
-    assert_eq!(kept(k).await, 3, "nothing was kept for them");
+    assert_eq!(kept().await, 3, "nothing was kept for them");
     // a_caller_without_write_is_refused
     let viewer = k.create_user(&admin.ctx, "viewer2@tier1.test", "Vi Two", Some(PASSWORD), &["CRM Viewer".to_string()], false).await.expect("viewer");
     let viewer = U { ctx: k.load_ctx(tenant, viewer, None, "it".into()).await.expect("viewer ctx"), k: k.clone() };
     let r = call(&viewer, "Email Opened", "eng-viewer", &now, "x").await;
     assert!(r.is_err(), "{r:?}");
-    assert_eq!(kept(k).await, 3);
+    assert_eq!(kept().await, 3);
 }
