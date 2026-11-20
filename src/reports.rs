@@ -5,7 +5,9 @@
 
 use async_trait::async_trait;
 use chrono::NaiveDate;
-use ferrum_domain::reports::{Params, ReportCompany, ReportSource, col, param_def, period, read_tx, resolve_company};
+use ferrum_domain::reports::{
+    Params, ReportCompany, ReportSource, col, param_def, period, read_tx, readable_choice, readable_columns, readable_default, resolve_company,
+};
 use ferrum_domain::util::money;
 use ferrum_kernel::{Action, Ctx, Error, Kernel, Result, Tx, row_scope};
 use rust_decimal::Decimal;
@@ -62,6 +64,7 @@ impl ReportSource for CrmReports {
     }
 
     async fn run(&self, k: &Kernel, ctx: &Ctx, name: &str, params: &HashMap<String, String>) -> Result<Value> {
+        let params = &checked(ctx, name, params)?;
         let p = Params { raw: params };
         let mut tx = read_tx(k, ctx).await?;
         let co = resolve_company(&mut tx, ctx, &p).await?;
@@ -82,11 +85,144 @@ impl ReportSource for CrmReports {
             _ => return Err(Error::NotFound(format!("report {name}"))),
         };
         tx.rollback().await?;
+        readable_only(ctx, name, &mut out);
         if let Some(meta) = out.get_mut("meta").and_then(Value::as_object_mut) {
             meta.insert("company".into(), json!(co.name));
             meta.insert("currency".into(), json!(co.currency));
         }
         Ok(out)
+    }
+}
+
+/// The filters a caller chooses, by report: (report, parameter, entity, field). A filter on a field the caller may not read is
+/// refused, as a list refuses it: its totals would show the field's values.
+const CHOSEN: &[(&str, &str, &str, &str)] = &[
+    ("sales_pipeline", "assigned_to", "Opportunity", "assigned_to"),
+    ("sales_pipeline", "pipeline", "Opportunity", "pipeline"),
+    ("sales_forecast", "assigned_to", "Opportunity", "assigned_to"),
+    ("sales_forecast", "pipeline", "Opportunity", "pipeline"),
+    ("sales_targets", "pipeline", "SalesTarget", "pipeline"),
+    ("quotation_register", "customer", "Quotation", "customer"),
+    ("quotation_register", "status", "Quotation", "status"),
+    ("win_rate", "pipeline", "Opportunity", "pipeline"),
+    ("sales_cycle", "pipeline", "Opportunity", "pipeline"),
+    ("lost_reasons", "assigned_to", "Opportunity", "assigned_to"),
+    ("lost_reasons", "pipeline", "Opportunity", "pipeline"),
+    ("forecast_vs_closed", "assigned_to", "ForecastSubmission", "assigned_to"),
+    ("forecast_history", "assigned_to", "ForecastSnapshot", "assigned_to"),
+];
+
+/// What each report can group by: (report, Group By label, entity, field), the report's default first. A chosen grouping
+/// must be readable; with none chosen the first readable one is used, and a caller who reads none is refused.
+const GROUPINGS: &[(&str, &str, &str, &str)] = &[
+    ("sales_forecast", "Owner", "Opportunity", "assigned_to"),
+    ("sales_forecast", "Month", "Opportunity", "expected_close_date"),
+    ("lead_funnel", "Source", "Lead", "source"),
+    ("lead_funnel", "Campaign", "Lead", "campaign"),
+    ("lead_funnel", "Territory", "Lead", "territory"),
+    ("lead_funnel", "Lead Owner", "Lead", "assigned_to"),
+    ("win_rate", "Owner", "Opportunity", "assigned_to"),
+    ("win_rate", "Source", "Opportunity", "source"),
+    ("win_rate", "Month", "Opportunity", "closed_on"),
+    ("sales_cycle", "Owner", "Opportunity", "assigned_to"),
+    ("sales_cycle", "Stage", "Opportunity", "sales_stage"),
+];
+
+/// The columns that read a field of the report's records: (report, column, entity, field). A column of a field the caller may
+/// not read is left out, its values too (rows and totals).
+const SHOWN: &[(&str, &str, &str, &str)] = &[
+    ("sales_pipeline", "probability", "Opportunity", "probability"),
+    ("sales_pipeline", "amount", "Opportunity", "base_amount"),
+    ("sales_pipeline", "weighted_amount", "Opportunity", "base_weighted_amount"),
+    ("sales_forecast", "closed", "Opportunity", "base_amount"),
+    ("sales_forecast", "commit", "Opportunity", "base_amount"),
+    ("sales_forecast", "best_case", "Opportunity", "base_amount"),
+    ("sales_forecast", "pipeline", "Opportunity", "base_amount"),
+    ("sales_forecast", "weighted", "Opportunity", "base_weighted_amount"),
+    ("lead_funnel", "contacted", "Lead", "status"),
+    ("lead_funnel", "qualified", "Lead", "status"),
+    ("lead_funnel", "converted", "Lead", "status"),
+    ("lead_funnel", "lost", "Lead", "status"),
+    ("lead_funnel", "qualification_pct", "Lead", "status"),
+    ("lead_funnel", "conversion_pct", "Lead", "status"),
+    ("campaign_performance", "budget", "Campaign", "budget"),
+    ("campaign_performance", "actual_cost", "Campaign", "actual_cost"),
+    ("campaign_performance", "cost_per_lead", "Campaign", "actual_cost"),
+    ("campaign_performance", "roi_pct", "Campaign", "actual_cost"),
+    ("campaign_attribution", "revenue", "Opportunity", "base_amount"),
+    ("quotation_register", "valid_till", "Quotation", "valid_till"),
+    ("quotation_register", "status", "Quotation", "status"),
+    ("quotation_register", "grand_total", "Quotation", "grand_total"),
+    ("quotation_register", "base_grand_total", "Quotation", "base_grand_total"),
+    ("win_rate", "won", "Opportunity", "status"),
+    ("win_rate", "lost", "Opportunity", "status"),
+    ("win_rate", "win_rate_pct", "Opportunity", "status"),
+    ("win_rate", "won_amount", "Opportunity", "base_amount"),
+    ("win_rate", "lost_amount", "Opportunity", "base_amount"),
+    ("win_rate", "average_won", "Opportunity", "base_amount"),
+    ("lost_reasons", "amount", "Opportunity", "base_amount"),
+    ("lost_reasons", "competitors", "Opportunity", "competitors"),
+    ("activity_by_person", "call_minutes", "Activity", "duration_minutes"),
+    ("activity_by_person", "reached", "Activity", "call_outcome"),
+    ("sales_targets", "target", "SalesTarget", "target"),
+];
+
+/// The parameters as the report may read them: each filter and grouping the caller chose is one they may read, and a
+/// grouping left out is the first the caller may read (the report's own default when they read it).
+fn checked(ctx: &Ctx, report: &str, params: &HashMap<String, String>) -> Result<HashMap<String, String>> {
+    let mut p = params.clone();
+    let given = |p: &HashMap<String, String>, name: &str| p.get(name).is_some_and(|v| !v.trim().is_empty());
+    for (_, param, entity, field) in CHOSEN.iter().filter(|c| c.0 == report) {
+        if given(&p, param) {
+            readable_choice(ctx, entity, field)?;
+        }
+    }
+    let groups: Vec<_> = GROUPINGS.iter().filter(|g| g.0 == report).collect();
+    if let Some(first) = groups.first() {
+        if given(&p, "group_by") {
+            // A label the report does not know is refused by the report itself, as before.
+            if let Some(g) = groups.iter().find(|g| Some(g.1) == p.get("group_by").map(|v| v.trim())) {
+                readable_choice(ctx, g.2, g.3)?;
+            }
+        } else {
+            let fields: Vec<&str> = groups.iter().map(|g| g.3).collect();
+            let field =
+                readable_default(ctx, first.2, &fields).ok_or_else(|| Error::Forbidden("you may read none of the fields this report groups by".into()))?;
+            if let Some(g) = groups.iter().find(|g| g.3 == field) {
+                p.insert("group_by".into(), g.1.to_string());
+            }
+        }
+    }
+    Ok(p)
+}
+
+/// Leaves out of a report's answer the columns of fields its caller may not read, from the column list, every row and the
+/// totals.
+fn readable_only(ctx: &Ctx, report: &str, out: &mut Value) {
+    let mut gone: Vec<String> = Vec::new();
+    let mut entities: Vec<&str> = SHOWN.iter().filter(|s| s.0 == report).map(|s| s.2).collect();
+    entities.dedup();
+    for entity in entities {
+        let wanted: Vec<Value> = SHOWN.iter().filter(|s| s.0 == report && s.2 == entity).map(|s| json!({"name": s.1, "field": s.3})).collect();
+        let kept = readable_columns(ctx, entity, wanted.clone());
+        gone.extend(wanted.iter().filter(|w| !kept.iter().any(|c| c["name"] == w["name"])).filter_map(|w| w["name"].as_str().map(str::to_string)));
+    }
+    if gone.is_empty() {
+        return;
+    }
+    if let Some(Value::Array(columns)) = out.get_mut("columns") {
+        columns.retain(|c| !c["name"].as_str().is_some_and(|n| gone.iter().any(|g| g == n)));
+    }
+    let strip = |row: &mut Value| {
+        if let Some(o) = row.as_object_mut() {
+            o.retain(|k, _| !gone.contains(k));
+        }
+    };
+    if let Some(Value::Array(rows)) = out.get_mut("rows") {
+        rows.iter_mut().for_each(&strip);
+    }
+    if let Some(totals) = out.get_mut("totals") {
+        strip(totals);
     }
 }
 

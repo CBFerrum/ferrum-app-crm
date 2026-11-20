@@ -937,6 +937,7 @@ async fn scenario() {
     pipelines_and_quotes(&k).await;
     accounts_and_teams(&k).await;
     commissions(&k).await;
+    report_reads(&k).await;
     open_forms(&k).await;
 }
 
@@ -2789,4 +2790,64 @@ async fn commissions(k: &Arc<Kernel>) {
     let again = k.invoke(&maria.ctx, call()).await.expect("again");
     assert!(!first.repeated && again.repeated, "{again:?}");
     assert_eq!(maria.list("CommissionStatement", json!({"person": "ben@comm.test", "docstatus": 0})).await.len(), 1);
+}
+
+/// K0-7: a report groups, filters and shows only what its caller may read. A workspace role reads every deal with the owner,
+/// the source and the company-currency amount hidden.
+async fn report_reads(k: &Arc<Kernel>) {
+    let tenant = k
+        .create_tenant(NewTenant {
+            slug: "rep07".into(),
+            name: "Report Reads".into(),
+            admin_email: "admin@rep07.test".into(),
+            admin_password: PASSWORD.into(),
+            admin_name: None,
+            packages: vec!["crm".into(), "crm_erp".into()],
+            settings: Some(json!({"fiscal_year_start_month": 4, "timezone": *ZONE})),
+        })
+        .await
+        .expect("tenant");
+    let session = k.login("rep07", "admin@rep07.test", PASSWORD).await.expect("login");
+    let admin = U { k: k.clone(), ctx: k.load_ctx(tenant, session.user, Some(session.token_version), "it".into()).await.expect("ctx") };
+    let inr = admin.one("Currency", json!({"code": "INR"})).await;
+    admin.insert("Company", json!({"company_name": "Report Reads", "abbr": "RR", "default_currency": inr["id"]})).await;
+    let acme = admin.insert("Customer", json!({"customer_name": "Reads Acme"})).await["id"].clone();
+    let deal =
+        admin.insert("Opportunity", json!({"opportunity_from": "Customer", "customer": acme, "title": "Seen", "amount": "1000", "source": "Referral"})).await;
+    admin.update("Opportunity", uid(&deal), json!({"status": "Won"})).await;
+    for rule in [
+        json!({"entity": "Opportunity", "read": true, "hide": ["assigned_to", "source", "base_amount", "base_weighted_amount"]}),
+        json!({"entity": "Company", "read": true}),
+    ] {
+        let p: ferrum_meta::PermissionDef = serde_json::from_value(rule).unwrap();
+        k.set_role_permission(&admin.ctx, "Deal Viewer", &p).await.expect("role");
+    }
+    let id = k.create_user(&admin.ctx, "viewer@rep07.test", "Viewer", Some(PASSWORD), &["Deal Viewer".to_string()], false).await.expect("user");
+    let viewer = U { ctx: k.load_ctx(tenant, id, None, "it".into()).await.expect("viewer ctx"), k: k.clone() };
+    let run = |who: &U, name: &str, params: &[(&str, &str)]| {
+        let p: HashMap<String, String> = params.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        let (k, ctx, name) = (who.k.clone(), who.ctx.clone(), name.to_string());
+        async move { ferrum_domain::reports::run(&k, &ctx, &name, &p).await }
+    };
+    let forbidden = |r: Result<Value, Error>| assert!(matches!(r, Err(Error::Forbidden(_))), "expected forbidden, got {r:?}");
+
+    // a_report_refuses_grouping_or_filtering_by_a_field_the_caller_cannot_read
+    forbidden(run(&viewer, "win_rate", &[("group_by", "Owner")]).await);
+    forbidden(run(&viewer, "win_rate", &[("group_by", "Source")]).await);
+    forbidden(run(&viewer, "sales_pipeline", &[("assigned_to", "admin@rep07.test")]).await);
+    run(&admin, "win_rate", &[("group_by", "Source")]).await.expect("the administrator groups by any");
+    // a_report_s_default_falls_back_to_a_readable_grouping
+    let by = run(&viewer, "win_rate", &[]).await.expect("no grouping chosen");
+    assert_eq!(by["columns"][0]["label"], json!("Month"), "Owner and Source are hidden from them: {by}");
+    assert!(!serde_json::to_string(&by).unwrap().contains("admin@rep07.test"), "no owner shows: {by}");
+    let theirs = run(&admin, "win_rate", &[]).await.unwrap();
+    assert_eq!(theirs["columns"][0]["label"], json!("Owner"), "their own default");
+    // a_report_leaves_out_columns_the_caller_cannot_read
+    let names = |o: &Value| o["columns"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert!(names(&by).iter().all(|c| !c.ends_with("_amount") && c != "average_won"), "{:?}", names(&by));
+    assert!(by["rows"].as_array().unwrap().iter().chain([&by["totals"]]).all(|r| r.get("won_amount").is_none()), "values go with the column: {by}");
+    assert!(names(&run(&admin, "win_rate", &[]).await.unwrap()).contains(&"won_amount".to_string()));
+    let pipeline = run(&viewer, "sales_pipeline", &[]).await.expect("the pipeline");
+    assert!(!names(&pipeline).contains(&"amount".to_string()) && pipeline["totals"].get("amount").is_none(), "{pipeline}");
+    assert!(names(&run(&admin, "sales_pipeline", &[]).await.unwrap()).contains(&"amount".to_string()));
 }
