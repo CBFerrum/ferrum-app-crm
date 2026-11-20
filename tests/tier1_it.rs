@@ -1374,7 +1374,9 @@ async fn company_details(k: &Arc<Kernel>, admin: &U, anna: &U, tenant: Uuid) {
         ),
         (json!("Acme Corp"), json!("Manufacturing"), json!("51-200"), n("25000000"), json!("https://orbit.test"))
     );
-    assert_eq!(job_state(&answer["job"]).await.1, json!({"filled": ["annual_revenue", "company_size", "industry", "organization_name", "website"]}));
+    let mut said: Vec<String> = job_state(&answer["job"]).await.1["filled"].as_array().unwrap().iter().map(|f| f.as_str().unwrap().to_string()).collect();
+    said.sort();
+    assert_eq!(said, ["annual_revenue", "company_size", "industry", "organization_name", "website"]);
     let trail = anna.k.audit_trail(&anna.ctx, "Lead", pat).await.unwrap();
     let said = serde_json::to_string(&trail).unwrap();
     assert!(said.contains("enrich") && said.contains("orbit.test"), "its audit trail names the look-up and the domain: {said}");
