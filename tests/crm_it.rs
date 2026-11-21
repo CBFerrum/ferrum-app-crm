@@ -78,7 +78,8 @@ async fn fresh_kernel() -> Arc<Kernel> {
     sqlx::raw_sql("drop schema if exists public cascade; create schema public;").execute(&db.pool).await.expect("reset");
     let mut packages = ferrum_domain::packages().expect("platform packages");
     packages.extend(ferrum_app_erp::packages().expect("ERP's packages"));
-    packages.extend(ferrum_app_crm::packages().expect("app packages"));
+    // Without Mail: its connector (crm_comms) needs it, and is tested in mailbox_it.
+    packages.extend(ferrum_app_crm::packages().expect("app packages").into_iter().filter(|p| p.name() != "crm_comms"));
     let catalog = Catalog::from_packages(packages).expect("catalog");
     let mut hooks = HookRegistry::default();
     ferrum_domain::register(&mut hooks);
