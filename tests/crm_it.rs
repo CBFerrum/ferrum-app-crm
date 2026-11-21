@@ -2813,10 +2813,14 @@ async fn report_reads(k: &Arc<Kernel>) {
     let session = k.login("rep07", "admin@rep07.test", PASSWORD).await.expect("login");
     let admin = U { k: k.clone(), ctx: k.load_ctx(tenant, session.user, Some(session.token_version), "it".into()).await.expect("ctx") };
     let inr = admin.one("Currency", json!({"code": "INR"})).await;
-    admin.insert("Company", json!({"company_name": "Report Reads", "abbr": "RR", "default_currency": inr["id"]})).await;
+    let company = admin.insert("Company", json!({"company_name": "Report Reads", "abbr": "RR", "default_currency": inr["id"]})).await["id"].clone();
     let acme = admin.insert("Customer", json!({"customer_name": "Reads Acme"})).await["id"].clone();
-    let deal =
-        admin.insert("Opportunity", json!({"opportunity_from": "Customer", "customer": acme, "title": "Seen", "amount": "1000", "source": "Referral"})).await;
+    let deal = admin
+        .insert(
+            "Opportunity",
+            json!({"opportunity_from": "Customer", "customer": acme, "title": "Seen", "amount": "1000", "source": "Referral", "company": company}),
+        )
+        .await;
     admin.update("Opportunity", uid(&deal), json!({"status": "Won"})).await;
     for rule in [
         json!({"entity": "Opportunity", "read": true, "hide": ["assigned_to", "source", "base_amount", "base_weighted_amount"]}),
