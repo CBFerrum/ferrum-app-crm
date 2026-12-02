@@ -290,6 +290,29 @@ async fn sent_once_per_revision(u: &U, quote: Uuid) {
     assert!(again.contains("not available"), "{again}");
     assert_eq!(u.count("select count(*) from e_sign_request where tenant_id = $1 and reference_id = $2", quote).await, 1, "no second request");
 
+    // Two presses that both found it unsent (the second read the quotation before the first committed; put back as it found
+    // it): Sign is asked under the same key, which answers the first request again or refuses the other input, and either way
+    // there is no second request.
+    let mut tx = u.k.db.system_tx().await.unwrap();
+    sqlx::query("update e_quotation set sign_request = null, signature_status = null where tenant_id = $1 and id = $2")
+        .bind(u.tenant)
+        .bind(quote)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let raced = u.act(quote, "send_for_signature", json!({})).await;
+    assert_eq!(u.count("select count(*) from e_sign_request where tenant_id = $1 and reference_id = $2", quote).await, 1, "no second request: {raced:?}");
+    let mut tx = u.k.db.system_tx().await.unwrap();
+    sqlx::query("update e_quotation set sign_request = $3, signature_status = 'Out for Signature' where tenant_id = $1 and id = $2")
+        .bind(u.tenant)
+        .bind(quote)
+        .bind(first)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
     // The customer declines: the quotation says so and may go again, as a request of its own.
     u.sign_ends(first, quote, "Declined", None).await;
     let q = u.get("Quotation", quote).await;
@@ -328,7 +351,7 @@ async fn signed_is_accepted_with_its_pdf(u: &U, quote: Uuid) {
     assert_ne!(copy, sealed, "a copy of the quotation's own");
     let ctx = Ctx::system(u.tenant, u.k.registry.schema(u.tenant).await.unwrap());
     assert_eq!(u.k.read_file(&ctx, copy).await.unwrap().2, u.k.read_file(&ctx, sealed).await.unwrap().2, "the same bytes");
-    let on_quote = u.count("select count(*) from file_object where tenant_id = $1 and entity = 'Quotation' and id = $2::uuid", copy).await;
+    let on_quote = u.count("select count(*) from file_object where tenant_id = $1 and entity = 'Quotation' and id::text = $2", copy).await;
     assert_eq!(on_quote, 1, "attached to the quotation");
     // The event again (a repeat of delivery): nothing moves, no second copy.
     let answered = q["answered_at"].clone();

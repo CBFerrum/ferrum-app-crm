@@ -1,5 +1,6 @@
 //! A quotation sent for signature through Sign (package `crm_sign`). The button makes the quotation's PDF
-//! (`documents::generate`, its SHA-256 given to Sign so that what is signed is what was made) and asks Sign for a request
+//! (`documents::generate`, kept beside the earlier ones: Send to Customer replaces only its own, and a request in flight may still
+//! name one; its SHA-256 is given to Sign so that what is signed is what was made) and asks Sign for a request
 //! about the quotation, to the person it is addressed to, through Sign's own operation at the platform's gate (CRM's handle,
 //! `keys.rs`), in this transaction, once per revision and request. Sign sends it within the minute. What Sign says
 //! when the request ends (its events `sign.request_*`) is heard by the sink below: signed, the sealed PDF is copied onto the
@@ -58,7 +59,7 @@ pub(crate) async fn send(hc: &mut HookCtx<'_>, q: &Doc, params: &Value) -> Resul
         hc.kernel,
         hc.tx,
         hc.ctx,
-        &Generate { template: TEMPLATE.into(), record: qid, name: Some(format!("Quotation {number}")), replace: true, ..Default::default() },
+        &Generate { template: TEMPLATE.into(), record: qid, name: Some(format!("Quotation {number}")), ..Default::default() },
     )
     .await?;
     let mut values = json!({
