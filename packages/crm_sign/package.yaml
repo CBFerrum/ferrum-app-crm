@@ -13,8 +13,8 @@ overlays:
     ops:
       - {op: add_field, column: true, after: answer_detail, field: {name: sign_request, type: link, to: SignRequest, label: Signature Request, read_only: true, no_copy: true}}
       - {op: add_field, column: true, after: sign_request, field: {name: signature_status, type: select, options: [Out for Signature, Signed, Declined, Expired, Voided, Failed], label: Signature, read_only: true, no_copy: true, in_filter: true}}
-      - {op: add_field, after: signature_status, field: {name: signature_note, type: text, label: Signature Note, read_only: true, no_copy: true, description: "Why a request ended without a signature, as Sign said"}}
-      - {op: add_field, after: signature_note, field: {name: signed_document, type: attach, label: Signed Quotation, read_only: true, no_copy: true, description: "The quotation's PDF as sealed by Sign, with its certificate; a copy of the quotation's own"}}
+      - {op: add_field, column: true, after: signature_status, field: {name: signature_note, type: text, label: Signature Note, read_only: true, no_copy: true, description: "Why a request ended without a signature, as Sign said"}}
+      - {op: add_field, column: true, after: signature_note, field: {name: signed_document, type: attach, label: Signed Quotation, read_only: true, no_copy: true, description: "The quotation's PDF as sealed by Sign, with its certificate; a copy of the quotation's own"}}
       - op: add_action
         action:
           name: send_for_signature
