@@ -125,6 +125,7 @@ async fn scenario() {
     sequence_mail(&admin, tenant, &company).await;
     sequence_opt_out(&admin, &company).await;
     resume(&admin, &company).await;
+    sequence_repeat(&admin, tenant, &company).await;
 }
 
 /// The two connections CRM offers: valid as shipped and off; pulled through a test connection, the headers and the
@@ -525,4 +526,46 @@ async fn resume(admin: &U, company: &Value) {
         k.run_action(&admin.ctx, "SequenceEnrolment", kit_en, "resume_enrolment", json!({})).await,
         "stopped before step 2, and the sequence has 1 step now",
     );
+}
+
+/// A step that runs again for the same enrolment (a restored backup, a hand edit of the enrolment) sends nothing again: the
+/// mail goes through the gate with the key `sequence:{enrolment}:{step}`, the gate refuses the second use of it (the thread
+/// the mail answers has grown, so its input is no longer the first's), and the step's savepoint takes back everything the
+/// run wrote, the timeline's Email included. The step is tried again in an hour and says why in the enrolment's log.
+async fn sequence_repeat(admin: &U, tenant: Uuid, company: &Value) {
+    let k = &admin.k;
+    let step_of = json!({"step_type": "Message", "after_days": 0, "message": "x_seq_mail"});
+    let seq = uid(&admin.insert("Sequence", json!({"sequence_name": "Twice over", "applies_to": "Lead", "steps": [step_of.clone(), step_of]})).await);
+    let fay = uid(&admin.insert("Lead", json!({"first_name": "Fay", "last_name": "Seq", "email": "fay@seq.test", "company": company})).await);
+    let en = uid(&admin.insert("SequenceEnrolment", json!({"sequence": seq.to_string(), "lead": fay.to_string()})).await);
+    ferrum_app_crm::maintenance(k, tenant).await.unwrap();
+    let mails = || async { admin.list("Communication", json!({"direction": "Sent", "recipients": "fay@seq.test"})).await };
+    let emails = || async { admin.list("Activity", json!({"lead": fay.to_string(), "activity_type": "Email"})).await.len() };
+    let first = mails().await;
+    assert_eq!((first.len(), emails().await), (1, 1), "step 1 went once: {first:?}");
+    assert_eq!(admin.get("SequenceEnrolment", en).await["next_step"], json!(2));
+
+    // ── the enrolment is put back before step 1 and is due: the same step runs again
+    let mut tx = k.db.system_tx().await.unwrap();
+    sqlx::query("update e_sequence_enrolment set next_step = 1, next_run_at = now() - interval '1 minute' where tenant_id = $1 and id = $2")
+        .bind(tenant)
+        .bind(en)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    ferrum_app_crm::maintenance(k, tenant).await.unwrap();
+    let after = mails().await;
+    assert_eq!(after.len(), 1, "no second mail for the same enrolment and step: {after:?}");
+    assert_eq!(after[0]["id"], first[0]["id"]);
+    assert_eq!(emails().await, 1, "nor a second Email on the timeline");
+    let e = admin.get("SequenceEnrolment", en).await;
+    assert_eq!((e["status"].clone(), e["next_step"].clone()), (json!("Active"), json!(1)), "it did not move on: {e:?}");
+    assert!(e["log"].as_str().unwrap().contains(&format!("sequence:{en}:1")), "the gate's refusal is in the log: {:?}", e["log"]);
+    let kept: i64 = sqlx::query_scalar("select count(*) from crm_sequence_mail where enrolment = $1")
+        .bind(en)
+        .fetch_one(&mut *k.db.system_tx().await.unwrap())
+        .await
+        .unwrap();
+    assert_eq!(kept, 1, "one Message-ID kept for the one mail");
 }
