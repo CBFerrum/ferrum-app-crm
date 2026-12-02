@@ -23,6 +23,7 @@
 - name: RecordType
   label: Record Type
   kind: master
+  agent: {money: false, decides: false, sends: false}
   module: crm
   title_field: type_name
   description: "A kind of deal or lead: it picks the deal's pipeline, fills in what is left empty when one is made, and asks for fields before it enters a stage (a deal) or a status (a lead). Choose it on the deal or the lead."

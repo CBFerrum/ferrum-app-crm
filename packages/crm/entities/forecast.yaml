@@ -13,6 +13,7 @@
   label: Forecast
   label_plural: Forecasts
   kind: master
+  agent: {money: false, decides: false, sends: false}
   module: crm
   title_field: title
   company_scoped: true
@@ -37,7 +38,7 @@
     - {label: Comment, collapsible: true, fields: [comment]}
   unique: [[assigned_to, company, period, start_date]]
   actions:
-    - {name: submit_forecast, label: Submit, permission: write, condition: "doc.status == 'Open'", confirm: "Submit this forecast? Its owner's calls are then fixed until it is reopened.", contract: {effect: transactional_action, compensate_with: reopen_forecast, completion: "The forecast is Submitted and its owner's calls are fixed; an empty call is the deals' own figure", returns: {type: object, properties: {status: {type: string}}}}}
+    - {name: submit_forecast, label: Submit, permission: write, condition: "doc.status == 'Open'", confirm: "Submit this forecast? Its owner's calls are then fixed until it is reopened.", contract: {effect: transactional_action, compensate_with: reopen_forecast, completion: "The forecast is Submitted and its owner's calls are fixed; an empty call is the deals' own figure", returns: {type: object, properties: {status: {type: string}}}, agent: {money: false, destructive: false, decides: false}}}
     - name: adjust_forecast
       label: Adjust
       permission: write
@@ -50,6 +51,7 @@
         effect: transactional_action
         completion: "The category's line carries the manager's call and note, and who made it; only the manager of the owner's team may, never for their own forecast"
         returns: {type: object, properties: {status: {type: string}}}
+        agent: {money: false, destructive: false, decides: false}
     - name: reopen_forecast
       label: Reopen
       permission: write
@@ -59,11 +61,13 @@
         effect: transactional_action
         completion: "The forecast is Open for its owner and the managers' calls are cleared"
         returns: {type: object, properties: {status: {type: string}}}
+        agent: {money: false, destructive: false, decides: false}
   list: {columns: [title, status, period, start_date, assigned_to], sort: start_date desc}
 
 - name: ForecastSnapshot
   label: Forecast Snapshot
   kind: master
+  agent: {money: false, decides: false, sends: false}
   module: crm
   title_field: title
   company_scoped: true

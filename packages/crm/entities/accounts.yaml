@@ -2,6 +2,7 @@
   label: Contact at Account
   label_plural: Contacts at Accounts
   kind: master
+  agent: {money: false, decides: false, sends: false}
   module: crm
   title_field: title
   description: "A person at a customer or a prospect: their title or role there, from when and until when. A contact can be at several; the primary customer is the contact's Customer."
@@ -28,6 +29,7 @@
 - name: SalesTeam
   label: Sales Team
   kind: master
+  agent: {money: false, decides: [manager, members], sends: false}
   module: crm
   title_field: team_name
   description: "A manager and the people they lead. A person can be in more than one team; their leads, deals, quotations and activities are their first team's unless another of theirs is chosen, and the manager sees and works them."
@@ -41,6 +43,7 @@
 - name: SalesTarget
   label: Sales Target
   kind: master
+  agent: {money: false, decides: [target], sends: false}
   module: crm
   title_field: title
   company_scoped: true
@@ -63,6 +66,7 @@
 - name: LeadScoringRule
   label: Lead Scoring Rule
   kind: master
+  agent: {money: false, decides: false, sends: false}
   module: crm
   title_field: description
   description: "Points a lead earns, or loses, when one of its fields holds a value. A lead's score is the sum of the rules it meets, plus points for its recent calls, meetings and emails, which halve as they age (CRM Settings)."

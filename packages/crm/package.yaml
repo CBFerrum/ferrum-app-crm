@@ -34,6 +34,7 @@ overlays:
             effect: transactional_action
             completion: "The contact's main company link ends on the day, one to the new company starts with their title there, and their customer or prospect and designation follow"
             returns: {type: object, properties: {message: {type: string}, link: {type: [string, "null"]}}}
+            agent: {money: false, destructive: false, decides: false}
   - entity: Contact
     ops:
       - op: add_action
@@ -48,6 +49,7 @@ overlays:
             effect: transactional_action
             completion: "The contact has an enrolment in the sequence, Active, its first step due after the sequence's first wait; what its steps send goes later by the platform's message path, which keeps consent and opt-out"
             returns: {type: object, properties: {entity: {type: string}, id: {type: string, format: uuid, "x-ferrum-link": SequenceEnrolment}, number: {type: [string, "null"]}}}
+            agent: {money: false, destructive: false, decides: false}
   # A new contact is made from the top of the form: a name, then its emails and phones (the first row of each is
   # the primary one unless another is ticked, and the primary email and phone are filled from them). Primary Email
   # and Primary Phone are not on the form: they are read-only, and showed "-" where a person looked for an input.
@@ -223,6 +225,9 @@ roles:
       - {entity: RecordType, read: true}
 
 # What a personal-data request exports and erases for a person (their email).
+# The tables this package's SQL makes (packages/crm/sql): what a mail filed on a person, and what a sequence sent, record; none holds money.
+plain_tables: [crm_filed, crm_filed_mail, crm_sequence_mail]
+
 personal_data:
   # A person's do-not-call and unsubscribe stay, so that they are not called or mailed again; when
   # and how they were given or withdrawn go.

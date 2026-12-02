@@ -26,6 +26,8 @@ overlays:
           params:
             - {name: to, type: email, label: Send To, description: "Empty: the quotation's contact, else its lead's, prospect's or customer's address"}
           contract:
-            effect: transactional_action
+            effect: external_effect
+            unknown_outcome: manual
             completion: "A signature request for the quotation's PDF exists in Sign and is sent to the address given or the quotation's own (within the minute), once per revision and request: a repeat of the call answers repeated. When the customer has signed, the quotation is Accepted and keeps the sealed PDF; declined, expired or voided, the quotation says why and may be sent again"
             returns: {type: object, properties: {sign_request: {type: string, format: uuid, "x-ferrum-link": SignRequest}, signature_status: {type: string}}}
+            agent: {money: false, destructive: false, decides: false}

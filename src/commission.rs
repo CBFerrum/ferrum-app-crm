@@ -367,6 +367,11 @@ impl DocHook for StatementHook {
         set(doc, "person", json!(person));
         let Some(plan) = lookup(hc, "CommissionPlan", id(doc, "plan")).await? else { return Ok(()) };
         set(doc, "company", json!(s(&plan, "company")));
+        // The amounts are in the company's currency, which a statement names so that what it moves is known before it is submitted.
+        if let Some(co) = id(&plan, "company") {
+            let currency = company(hc.kernel, hc.ctx, hc.tx, co).await?.currency_id;
+            set(doc, "currency", json!(currency.to_string()));
+        }
         if !people(&plan).contains(&person) {
             return Err(Error::field("person", format!("{person} is not on this plan")));
         }

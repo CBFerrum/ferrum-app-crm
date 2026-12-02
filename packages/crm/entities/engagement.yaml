@@ -1,6 +1,7 @@
 - name: LeadEngagement
   label: Lead Engagement
   kind: master
+  agent: {money: false, decides: false, sends: false}
   module: crm
   title_field: kind
   description: "A marketing email a lead opened, or a link in it they clicked, as Campaigns tells CRM (Record Marketing Engagement on the lead). It adds to the lead's score and halves as it ages, as a done call does; unlike a call or a meeting it is not contact by a person, so it never moves Last Touched."

@@ -12,6 +12,7 @@
 - name: Sequence
   label: Sequence
   kind: master
+  agent: {money: false, decides: false, sends: false}
   module: crm
   title_field: sequence_name
   description: "Timed steps for a lead or a contact: send a message from a template, give its owner a task or a call, wait working days. A person is in a sequence once, and it stops when they reply, book a meeting, are converted or closed, ask not to be mailed, or their owner stops it."
@@ -30,6 +31,7 @@
 - name: SequenceEnrolment
   label: Sequence Enrolment
   kind: master
+  agent: {money: false, decides: false, sends: false, external: [create]}
   module: crm
   title_field: title
   owner_fields: [assigned_to]
@@ -51,6 +53,6 @@
     - {name: one_person, check: "(doc.lead != null) != (doc.contact != null)", message: "Enrol a lead or a contact"}
   unique: [[sequence, lead], [sequence, contact]]
   actions:
-    - {name: stop_enrolment, label: Stop, permission: write, condition: "doc.status == 'Active'", confirm: "Stop this sequence for this person?", contract: {effect: transactional_action, compensate_with: resume_enrolment, completion: "The enrolment is Stopped and sends nothing more", returns: {type: object, properties: {status: {type: string}}}}}
-    - {name: resume_enrolment, label: Resume, permission: write, condition: "doc.status == 'Stopped'", confirm: "Go on from the step it stopped at? Its wait is counted again from now.", contract: {effect: transactional_action, compensate_with: stop_enrolment, completion: "The enrolment is Active again from the step it stopped at, its wait counted again from now", returns: {type: object, properties: {status: {type: string}}}}}
+    - {name: stop_enrolment, label: Stop, permission: write, condition: "doc.status == 'Active'", confirm: "Stop this sequence for this person?", contract: {effect: transactional_action, compensate_with: resume_enrolment, completion: "The enrolment is Stopped and sends nothing more", returns: {type: object, properties: {status: {type: string}}}, agent: {money: false, destructive: false, decides: false}}}
+    - {name: resume_enrolment, label: Resume, permission: write, condition: "doc.status == 'Stopped'", confirm: "Go on from the step it stopped at? Its wait is counted again from now.", contract: {effect: transactional_action, compensate_with: stop_enrolment, completion: "The enrolment is Active again from the step it stopped at, its wait counted again from now", returns: {type: object, properties: {status: {type: string}}}, agent: {money: false, destructive: false, decides: false}}}
   list: {columns: [title, sequence, status, next_run_at, assigned_to], sort: next_run_at asc}
