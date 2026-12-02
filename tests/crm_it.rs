@@ -2798,7 +2798,9 @@ async fn commissions(k: &Arc<Kernel>) {
     // go (not a race of two submits: one transaction stays open and the other is seen blocked behind it), then goes through.
     let d10 = deal(&anna, "Lock", "700", json!({})).await;
     won(&anna, d10).await;
-    let locked = made_for(&make(plan).await, anna_s);
+    // (the statement the lost submit of the race left as a draft is worked out again by a save, and is the one submitted)
+    let locked = uid(&maria.list("CommissionStatement", json!({"person": anna_s, "docstatus": 0})).await[0]);
+    maria.update("CommissionStatement", locked, json!({"notes": "worked out again"})).await;
     let mut holder = k.db.tenant_tx(tenant).await.unwrap();
     sqlx::query("select id from e_commission_plan where tenant_id = $1 and id = $2 for update").bind(tenant).bind(plan).fetch_one(&mut *holder).await.unwrap();
     let submit = {

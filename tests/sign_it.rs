@@ -129,7 +129,7 @@ impl U {
     async fn act(&self, id: Uuid, action: &str, params: Value) -> Result<Value, Error> {
         self.k.run_action(&self.ctx, "Quotation", id, action, params).await
     }
-    async fn count(&self, sql: &str, bind: impl ToString) -> i64 {
+    async fn count(&self, sql: &'static str, bind: impl ToString) -> i64 {
         let mut tx = self.k.db.system_tx().await.unwrap();
         sqlx::query_scalar(sql).bind(self.tenant).bind(bind.to_string()).fetch_one(&mut *tx).await.unwrap()
     }
@@ -379,9 +379,9 @@ async fn a_quote_no_longer_open_is_not_accepted(u: &U, to_quote: &(Value, Value)
 /// Without the package there is no button and no way to call it.
 async fn no_button_without_the_package(u: &U, to_quote: &(Value, Value)) {
     let schema = u.k.registry.schema(u.tenant).await.unwrap();
-    let quotation = schema.entity("Quotation").expect("Quotation");
-    assert!(!quotation.def.actions.iter().any(|a| a.name == "send_for_signature"));
-    assert!(!quotation.def.fields.iter().any(|f| f.name == "signature_status"));
+    let entity = schema.entity("Quotation").expect("Quotation");
+    assert!(!entity.def.actions.iter().any(|a| a.name == "send_for_signature"));
+    assert!(!entity.def.fields.iter().any(|f| f.name == "signature_status"));
     let quote = quotation(u, to_quote, "Cy", "cy@sign.test").await;
     u.act(quote, "send_for_signature", json!({})).await.expect_err("there is no such action here");
 }
