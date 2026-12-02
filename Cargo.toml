@@ -27,6 +27,8 @@ ferrum-app-comms = { git = "https://github.com/CBFerrum/ferrum-app-comms", branc
 ferrum-app-sign = { git = "https://github.com/CBFerrum/ferrum-app-sign", branch = "main" }
 lopdf = { version = "0.45", default-features = false }
 ferrum-apps = { git = "https://github.com/CBFerrum/Ferrum", branch = "main" }
+# The dashboard test installs Studio beside CRM (S8): it builds once S8 is on the platform's main.
+ferrum-studio = { git = "https://github.com/CBFerrum/Ferrum", branch = "main" }
 tokio = { version = "1.45", features = ["rt-multi-thread", "macros", "sync", "time", "signal"] }
 
 [lints.clippy]
