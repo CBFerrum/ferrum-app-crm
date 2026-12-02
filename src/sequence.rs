@@ -336,21 +336,25 @@ async fn step(k: &Kernel, ctx: &Ctx, tx: &mut Tx, e: Uuid) -> Result<bool> {
                         }
                         r => r,
                     };
+                    let mut again = false;
                     if through_mail(ctx) {
                         let reply_to = owner.as_deref().filter(|o| !o.is_empty());
-                        via_mail(k, ctx, tx, (e, at + 1), (entity, person_id), rendered?, reply_to).await?;
-                        said += &format!("{template} sent through Mail");
+                        again = via_mail(k, ctx, tx, (e, at + 1), (entity, person_id), rendered?, reply_to).await?;
+                        said += &format!("{template} {}", if again { "was sent through Mail before: nothing sent again" } else { "sent through Mail" });
                     } else {
                         let sent = messages::send(k, tx, &sctx, &message).await?;
                         said += &format!("{template} {}", sent.iter().map(|x| x.state.as_str()).collect::<Vec<_>>().join(", "));
                     }
-                    let mut a = Doc::new();
-                    a.insert("activity_type".into(), json!("Email"));
-                    a.insert("status".into(), json!("Done"));
-                    a.insert("subject".into(), json!(template));
-                    a.insert("details".into(), json!(s(&seq, "sequence_name")));
-                    link(&mut a, who, owner.as_deref());
-                    k.insert_tx(&sctx, tx, "Activity", a).await?;
+                    // A step Mail already made for this enrolment is on the timeline once.
+                    if !again {
+                        let mut a = Doc::new();
+                        a.insert("activity_type".into(), json!("Email"));
+                        a.insert("status".into(), json!("Done"));
+                        a.insert("subject".into(), json!(template));
+                        a.insert("details".into(), json!(s(&seq, "sequence_name")));
+                        link(&mut a, who, owner.as_deref());
+                        k.insert_tx(&sctx, tx, "Activity", a).await?;
+                    }
                 }
                 (_, None) => said += "no address, skipped",
                 (None, _) => said += "no template, skipped",
@@ -435,7 +439,7 @@ async fn stop(tx: &mut Tx, tenant: Uuid, e: Uuid, reason: &str) -> Result<()> {
 
 /// One step's message, rendered by the platform for the person (`messages::render_for`: its subject, body, plain text
 /// and, for a promotional template, the opt-out link in the body and the List-Unsubscribe headers), made as a mail by Mail's
-/// own operation (`comms.communication.create`, through the gate as CRM, in this transaction, once per enrolment and step):
+/// own operation (`comms.communication.create`, through the gate as CRM, in this transaction, once per enrolment and step; a repeat of a step is told apart and sends nothing):
 /// Reply-To their owner (so an answer reaches the person who is working them), threaded under what the sequence sent them
 /// before (In-Reply-To the last, References all), and its Message-ID kept with the enrolment so that an answer or a bounce
 /// finds it (`crm_sequence_mail`, `filing.rs`).
@@ -447,7 +451,7 @@ async fn via_mail(
     record: (&str, Uuid),
     shown: Rendered,
     reply_to: Option<&str>,
-) -> Result<()> {
+) -> Result<bool> {
     let sctx = sys(ctx);
     let Rendered { address, subject, html, text, list_unsubscribe, .. } = shown;
     let (Some(subject), Some(html)) = (subject, html) else { return Err(Error::invalid("the template has no e-mail wording")) };
@@ -483,7 +487,14 @@ async fn via_mail(
         "seen": true,
     });
     let ask = Invocation::new(MAIL_OPERATION, json!({"values": values})).key(format!("sequence:{enrolment}:{step}"));
-    let made = k.call_tx(&crate::keys::handle(k)?, &sctx, tx, &ask).await?.result;
+    let made = match k.call_tx(&crate::keys::handle(k)?, &sctx, tx, &ask).await {
+        Ok(receipt) if receipt.repeated => return Ok(true),
+        Ok(receipt) => receipt.result,
+        // The key was used for this enrolment and step before, with the thread as it was then (it has grown since): the step's
+        // mail exists. The step is done, not failed, so the enrolment moves on instead of trying it again every hour.
+        Err(Error::Refused { code: "input_changed", .. }) => return Ok(true),
+        Err(e) => return Err(e),
+    };
     let (Some(communication), Some(message_id)) = (s_of(&made, "id").and_then(|v| v.parse::<Uuid>().ok()), s_of(&made, "message_id")) else {
         return Err(Error::internal("Mail made a mail without an id or a Message-ID"));
     };
@@ -495,7 +506,7 @@ async fn via_mail(
         .bind(address.to_lowercase())
         .execute(&mut **tx)
         .await?;
-    Ok(())
+    Ok(false)
 }
 
 /// A text field of a result.

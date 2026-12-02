@@ -530,9 +530,9 @@ async fn resume(admin: &U, company: &Value) {
 }
 
 /// A step that runs again for the same enrolment (a restored backup, a hand edit of the enrolment) sends nothing again: the
-/// mail goes through the gate with the key `sequence:{enrolment}:{step}`, the gate refuses the second use of it (the thread
-/// the mail answers has grown, so its input is no longer the first's), and the step's savepoint takes back everything the
-/// run wrote, the timeline's Email included. The step is tried again in an hour and says why in the enrolment's log.
+/// mail goes through the gate with the key `sequence:{enrolment}:{step}`, and the gate refuses the second use of it (the thread
+/// the mail answers has grown, so its input is no longer the first's). That says the step's mail exists: the step is done, the
+/// enrolment moves on to the next one (so the replay ends, it is not tried again every hour), and the timeline's Email stays one.
 async fn sequence_repeat(admin: &U, tenant: Uuid, company: &Value) {
     let k = &admin.k;
     let step_of = json!({"step_type": "Message", "after_days": 0, "message": "x_seq_mail"});
@@ -561,12 +561,23 @@ async fn sequence_repeat(admin: &U, tenant: Uuid, company: &Value) {
     assert_eq!(after[0]["id"], first[0]["id"]);
     assert_eq!(emails().await, 1, "nor a second Email on the timeline");
     let e = admin.get("SequenceEnrolment", en).await;
-    assert_eq!((e["status"].clone(), e["next_step"].clone()), (json!("Active"), json!(1)), "it did not move on: {e:?}");
-    assert!(e["log"].as_str().unwrap().contains(&format!("sequence:{en}:1")), "the gate's refusal is in the log: {:?}", e["log"]);
+    assert_eq!((e["status"].clone(), e["next_step"].clone()), (json!("Active"), json!(2)), "the replay ended, the enrolment moved on: {e:?}");
+    assert!(e["log"].as_str().unwrap().contains("was sent through Mail before"), "{:?}", e["log"]);
     let kept: i64 = sqlx::query_scalar("select count(*) from crm_sequence_mail where enrolment = $1")
         .bind(en)
         .fetch_one(&mut *k.db.system_tx().await.unwrap())
         .await
         .unwrap();
     assert_eq!(kept, 1, "one Message-ID kept for the one mail");
+    // ── and the second step then goes as any
+    let mut tx = k.db.system_tx().await.unwrap();
+    sqlx::query("update e_sequence_enrolment set next_run_at = now() - interval '1 minute' where tenant_id = $1 and id = $2")
+        .bind(tenant)
+        .bind(en)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    ferrum_app_crm::maintenance(k, tenant).await.unwrap();
+    assert_eq!((mails().await.len(), admin.get("SequenceEnrolment", en).await["status"].clone()), (2, json!("Completed")));
 }
