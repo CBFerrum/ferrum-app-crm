@@ -23,6 +23,9 @@ uuid = { version = "1.10", features = ["v4", "v7", "serde"] }
 
 [dev-dependencies]
 ferrum-app-comms = { git = "https://github.com/CBFerrum/ferrum-app-comms", branch = "main" }
+# Its tests send a quotation through Sign (the package crm_sign), with a PDF made here.
+ferrum-app-sign = { git = "https://github.com/CBFerrum/ferrum-app-sign", branch = "main" }
+lopdf = { version = "0.45", default-features = false }
 ferrum-apps = { git = "https://github.com/CBFerrum/Ferrum", branch = "main" }
 tokio = { version = "1.45", features = ["rt-multi-thread", "macros", "sync", "time", "signal"] }
 

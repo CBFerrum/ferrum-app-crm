@@ -208,6 +208,7 @@ impl DocHook for QuotationHook {
             "customer_ask" => ask(hc, doc, params).await.map(Some),
             "add_rule_needs" => add_rule_needs(hc, doc).await.map(Some),
             "approve_quotation" => approve(hc, doc).await.map(Some),
+            "send_for_signature" => crate::quote_sign::send(hc, doc, params).await.map(Some),
             _ => Ok(None),
         }
     }
@@ -540,7 +541,7 @@ async fn mark_lost(hc: &mut HookCtx<'_>, q: &Doc, params: &Value) -> Result<Valu
 /// link, with the name they typed) and when. A rejection leaves its deal open: another revision may follow.
 /// A new send ends the links sent before; an answer ends them all (the platform's `revoke_action_links`); a setting (CRM Settings, Order an
 /// Accepted Quotation) makes the order of one the customer accepted.
-async fn answer(hc: &mut HookCtx<'_>, name: &str, q: &Doc, params: &Value) -> Result<Value> {
+pub(crate) async fn answer(hc: &mut HookCtx<'_>, name: &str, q: &Doc, params: &Value) -> Result<Value> {
     let qid = id(q, "id").ok_or_else(|| Error::internal("quotation without id"))?;
     let today = json!(hc.ctx.today().to_string());
     let now = json!(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));

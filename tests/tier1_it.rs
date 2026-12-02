@@ -159,7 +159,8 @@ async fn fresh_kernel() -> Arc<Kernel> {
     ferrum_kernel::vault::open(&db, opener, false).await.expect("the vault");
     let mut packages = ferrum_domain::packages().expect("platform packages");
     packages.extend(ferrum_app_erp::packages().expect("ERP's packages"));
-    packages.extend(ferrum_app_crm::packages().expect("app packages"));
+    // Without Sign: its connector (crm_sign) is tested in sign_it.
+    packages.extend(ferrum_app_crm::packages().expect("app packages").into_iter().filter(|p| p.name() != "crm_sign"));
     packages.extend(fixture());
     let catalog = Catalog::from_packages(packages).expect("catalog");
     let mut hooks = HookRegistry::default();

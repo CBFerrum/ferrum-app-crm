@@ -19,6 +19,7 @@ mod lead;
 mod opportunity;
 mod pipeline;
 mod quotation;
+mod quote_sign;
 mod record_type;
 mod remind;
 mod reports;
@@ -72,6 +73,10 @@ pub fn register(hooks: &mut HookRegistry) {
     // Mail's communications, hosted-mailbox messages and calendar events, filed on the people they are with (filing.rs).
     hooks.add_event_sink(Arc::new(filing::Filing));
     hooks.add_personal_held(Arc::new(filing::FiledMailHeld));
+    // A quotation sent for signature hears what Sign says of its request, only where the package with Sign is installed.
+    hooks.scoped(&[quote_sign::PACKAGE.to_string()], |h| {
+        h.add_event_sink(Arc::new(quote_sign::SignEvents));
+    });
     hooks.scoped(&[CONNECTOR_PACKAGE.to_string()], |h| {
         h.register("SalesOrder", Arc::new(quotation::SalesOrderHook)).register("SalesInvoice", Arc::new(quotation::SalesInvoiceHook));
     });
@@ -245,6 +250,10 @@ pub const CONNECTOR_MANIFEST: &str = include_str!("../connectors/erp/app.yaml");
 /// crate's. It ships with CRM.
 pub const CONNECTOR_COMMS_MANIFEST: &str = include_str!("../connectors/comms/app.yaml");
 
+/// The manifest of the connector app with Sign (`connectors/sign/app.yaml`): its package is `crm_sign`, its code this
+/// crate's. It ships with CRM.
+pub const CONNECTOR_SIGN_MANIFEST: &str = include_str!("../connectors/sign/app.yaml");
+
 /// This app's metadata packages, embedded at build time.
 pub fn packages() -> std::result::Result<Vec<ferrum_meta::Package>, ferrum_meta::MetaError> {
     ferrum_meta::catalog::load_embedded(EMBEDDED)
@@ -270,6 +279,7 @@ mod tests {
         assert!(UI.iter().any(|(p, _)| *p == "index.html") && !UI.iter().any(|(p, _)| p.starts_with('.')), "{}", ui.digest);
         ferrum_apps::AppManifest::parse(CONNECTOR_MANIFEST).expect("connectors/erp/app.yaml");
         ferrum_apps::AppManifest::parse(CONNECTOR_COMMS_MANIFEST).expect("connectors/comms/app.yaml");
+        ferrum_apps::AppManifest::parse(CONNECTOR_SIGN_MANIFEST).expect("connectors/sign/app.yaml");
     }
 
     #[test]
