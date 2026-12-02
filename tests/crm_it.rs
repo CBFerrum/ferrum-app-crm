@@ -2793,6 +2793,50 @@ async fn commissions(k: &Arc<Kernel>) {
     let again = k.invoke(&maria.ctx, call()).await.expect("again");
     assert!(!first.repeated && again.repeated, "{again:?}");
     assert_eq!(maria.list("CommissionStatement", json!({"person": "ben@comm.test", "docstatus": 0})).await.len(), 1);
+
+    // submit_waits_on_the_plans_lock: while the plan's row is held, a submit of any of its statements is held up until it is let
+    // go (not a race of two submits: one transaction stays open and the other is seen blocked behind it), then goes through.
+    let d10 = deal(&anna, "Lock", "700", json!({})).await;
+    won(&anna, d10).await;
+    let locked = made_for(&make(plan).await, anna_s);
+    let mut holder = k.db.tenant_tx(tenant).await.unwrap();
+    sqlx::query("select id from e_commission_plan where tenant_id = $1 and id = $2 for update").bind(tenant).bind(plan).fetch_one(&mut *holder).await.unwrap();
+    let submit = {
+        let (k2, ctx2) = (maria.k.clone(), maria.ctx.clone());
+        tokio::spawn(async move { k2.submit(&ctx2, "CommissionStatement", locked, None).await })
+    };
+    assert!(holds_up(k, &mut holder, &submit).await, "a submit queues on the plan's row lock");
+    holder.commit().await.unwrap();
+    submit.await.unwrap().expect("goes through once the plan is let go");
+
+    // nothing_to_state: a draft with nothing new in it is not submitted
+    let empty = uid(&maria.insert("CommissionStatement", json!({"plan": plan.to_string(), "person": anna_s})).await);
+    assert!(maria.get("CommissionStatement", empty).await["lines"].as_array().unwrap().is_empty());
+    refused(maria.k.submit(&maria.ctx, "CommissionStatement", empty, None).await, "nothing to state");
+
+    // a_switched_off_plan_has_no_new_statement
+    let off = uid(&maria
+        .insert("CommissionPlan", json!({"plan_name": "Off", "period": "Quarter", "start_date": start, "tiers": [{"over": "0", "rate": "5"}], "people": [{"person": "ben@comm.test"}], "disabled": true}))
+        .await);
+    refused(maria.k.insert(&maria.ctx, "CommissionStatement", obj(json!({"plan": off.to_string(), "person": "ben@comm.test"}))).await, "switched off");
+}
+
+/// Whether `first`'s open transaction holds `other` up before `other` is done (without a lock it is just done): one or the
+/// other comes, however loaded the machine.
+async fn holds_up<R>(k: &Kernel, first: &mut ferrum_kernel::Tx, other: &tokio::task::JoinHandle<R>) -> bool {
+    let pid: i32 = sqlx::query_scalar("select pg_backend_pid()").fetch_one(&mut **first).await.unwrap();
+    for _ in 0..2400 {
+        let waits: bool = sqlx::query_scalar("select exists (select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid)))")
+            .bind(pid)
+            .fetch_one(&k.db.pool)
+            .await
+            .unwrap();
+        if waits || other.is_finished() {
+            return waits;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    false
 }
 
 /// K0-7: a report groups, filters and shows only what its caller may read. A workspace role reads every deal with the owner,
