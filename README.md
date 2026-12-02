@@ -7,7 +7,7 @@
 
 <br>
 
-[![Version](https://img.shields.io/badge/version-0.21.0-0f766e?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.22.0-0f766e?style=flat-square)](CHANGELOG.md)
 [![Licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-blue?style=flat-square)](LICENSE)
 [![Ferrum platform](https://img.shields.io/badge/runs%20on-Ferrum-2f5bea?style=flat-square)](https://github.com/CBFerrum/Ferrum)
 ![Rust](https://img.shields.io/badge/Rust-server-b7410e?style=flat-square&logo=rust)
@@ -39,7 +39,7 @@ priced and taxed by the same engine that invoices it.
 
 | | |
 |---|---|
-| **Version** | 0.21.0 (packages: `crm` 0.13.0, `crm_erp` 0.1.2) |
+| **Version** | 0.22.0 (packages: `crm` 0.13.0, `crm_erp` 0.1.2, `crm_comms` 0.1.0, `crm_sign` 0.1.0) |
 | **Kind** | Its own interface at `/crm/` (pipeline board, Today, deal, account, quotation, sequence and forecast pages) plus Ferrum's standard lists and forms for every record |
 | **What it adds** | 36 entities (24 records and 12 line tables), 4 roles, 13 reports, 2 print and document formats, 2 messages, 2 connections, 1 menu with 41 entries, 5 create shortcuts, 5 notification kinds |
 | **Depends on** | Ferrum platform `>=0.4.0, <0.5`; core, contacts, parties and products packages. Quotation tax and sales orders come with the `crm_erp` connector and ERP |
@@ -327,6 +327,7 @@ Lines and child tables (opportunity items, contacts and competitors, quotation i
 |---|---|---|
 | ERP | The `crm_erp` connector adds tax templates and Create Sales Order to a quotation, and the quotation link on a sales order | ERP installed |
 | Mail | Communications are filed on people by address; calendar events become meetings; sequences send through Mail | Mail 0.20 or later for sequence sending |
+| Sign | The `crm_sign` connector adds Send for Signature to a submitted quotation: Sign sends its PDF to the person it is addressed to for a signature, and a signed quotation is Accepted and keeps the sealed PDF | Sign 0.6 or later (package 0.3.4) |
 | Helpdesk, Bookings | Tickets and bookings appear on the timeline and the account page | The app installed |
 | Forms | A form response can create a lead, which assignment rules then take | Forms installed |
 | Platform messages | Quotation mail and notices use editable templates and channels | Mail or an SMTP sender |
@@ -406,6 +407,14 @@ Notes. 🟡 for a leader means a paid add-on, a marketplace app or only part of 
 - **Sharing:** many-level manager visibility and sharing one record with a user or team.
 - **Ready-made dashboards** and a sandbox with copied data.
 
+### Known limits
+
+- **A mail that failed afterwards still counts as a touch.** A sent mail touches the lead when Mail first records it. If Mail later marks it
+  Failed or Withheld, the lead's Last Touched and Last Contacted stay as they were: the platform does not yet tell an app about a record's
+  later updates, only that it was created (recorded in the platform's needs). A person who sees the failure on the timeline can correct the lead.
+- **Cancelling a quotation does not void its signature request.** A quotation cancelled while it waits for a signature keeps what it is when the
+  customer signs: the signed PDF is on it and a person decides. Void the request in Sign to stop the customer signing.
+
 > [!NOTE]
 > Leader columns are from public product information as of November 2026 and may change. Plans and add-ons differ; check each vendor.
 
@@ -413,6 +422,7 @@ Notes. 🟡 for a leader means a paid add-on, a marketplace app or only part of 
 
 ### ✅ Recently shipped
 
+- [x] **0.22.0**: A quotation goes for signature through Sign (package `crm_sign`); a signature accepts it and keeps the sealed PDF.
 - [x] **0.21.0**: Company details from a domain through a connection the workspace describes; a won deal's splits are changed only by a Sales Manager; Campaigns can tell CRM that a lead opened or clicked a marketing email.
 - [x] **0.20.0**: Commission plans, splits and statements.
 - [x] **0.19.0**: Kits: a product rule Includes adds a kit's components at no charge.
@@ -547,6 +557,8 @@ packages/crm/     entities (pipeline, quotation, accounts, sequences, forecast, 
 packages/crm_erp/ the connector: ERP taxes and Create Sales Order on a quotation
 connectors/erp/   the same connector as a separate manifest
 connectors/comms/ the connector with Mail (package crm_comms): a sequence's mail through Mail's own operation
+packages/crm_sign/ the connector with Sign: a quotation sent for signature
+connectors/sign/  the same connector as a separate manifest
 src/              Rust: hooks and actions for leads, deals, quotations, sequences, forecasts,
                   filing, reminders, scoring, assignment, targets, consent, reports
 ui/               its own interface (React and Vite), built into ui/dist
@@ -556,7 +568,7 @@ docs/             connection notes and screenshots
 
 ## 📜 Changelog
 
-Every version is in [CHANGELOG.md](CHANGELOG.md). The latest is **0.21.0**.
+Every version is in [CHANGELOG.md](CHANGELOG.md). The latest is **0.22.0**.
 
 ## 🤝 Contributing
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.22.0
+
+Package `crm` 0.13.0 (unchanged), new package `crm_sign` 0.1.0 and connector `crm-sign`. Needs the same platform as 0.21.0.
+No interface change (the action is in the quotation form's actions).
+
+- **Send for signature.** With Sign installed and the package `crm_sign`, a submitted quotation that is still open has Send for Signature:
+  it makes the quotation's PDF (kept beside the earlier ones), asks Sign for a request about the quotation through Sign's own operation
+  (called as CRM, in the same transaction, once per revision and request), to the address given or the quotation's own, and asks the
+  signer for a code sent to their e-mail first. Sign sends it within the minute. Once the customer has signed, the quotation is
+  Accepted by the name it was sent to (as when the customer accepts on their link), with a copy of the sealed PDF on it; declined,
+  expired, voided or not sendable, the quotation says why and may be sent again. Only the request the quotation waits on is heard, once; a
+  quotation that is no longer open when they sign keeps what it is, with the signed PDF on it.
+- A sequence step that runs again for one enrolment sends nothing again (test): Mail's create is called under one key per enrolment and
+  step, and the gate refuses the second use.
+- Tests for the guards of commission statements: a submit queues on the plan's row lock; a statement with nothing new is not submitted;
+  a switched-off plan has no new statement.
+
 ## 0.21.0
 
 Package `crm` 0.13.0. Needs the same platform as 0.16.0. No interface change (generic forms and CRM Settings).
