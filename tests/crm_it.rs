@@ -941,6 +941,7 @@ async fn scenario() {
     accounts_and_teams(&k).await;
     commissions(&k).await;
     report_reads(&k).await;
+    activity_refs(&k).await;
     open_forms(&k).await;
 }
 
@@ -2903,4 +2904,62 @@ async fn report_reads(k: &Arc<Kernel>) {
     let pipeline = run(&viewer, "sales_pipeline", &[]).await.expect("the pipeline");
     assert!(!names(&pipeline).contains(&"amount".to_string()) && pipeline["totals"].get("amount").is_none(), "{pipeline}");
     assert!(names(&run(&admin, "sales_pipeline", &[]).await.unwrap()).contains(&"amount".to_string()));
+}
+
+/// S13-A1: a phone sends an activity again (an answer lost, a reload) under another key: it is made once, by its `client_ref`; and a
+/// person who may not write CRM's records makes none.
+async fn activity_refs(k: &Arc<Kernel>) {
+    let tenant = k
+        .create_tenant(NewTenant {
+            slug: "refs".into(),
+            name: "Refs".into(),
+            admin_email: "admin@refs.test".into(),
+            admin_password: PASSWORD.into(),
+            admin_name: None,
+            packages: vec!["crm".into()],
+            settings: Some(json!({"timezone": "Etc/UTC"})),
+        })
+        .await
+        .expect("tenant");
+    let session = k.login("refs", "admin@refs.test", PASSWORD).await.expect("login");
+    let admin = U { k: k.clone(), ctx: k.load_ctx(tenant, session.user, Some(session.token_version), "it".into()).await.expect("ctx") };
+    let user = |email: &'static str, role: &'static str| {
+        let (k, admin_ctx) = (k.clone(), admin.ctx.clone());
+        async move {
+            let id = k.create_user(&admin_ctx, email, email, Some(PASSWORD), &[role.to_string()], false).await.expect("user");
+            U { ctx: k.load_ctx(tenant, id, None, "it".into()).await.expect("user ctx"), k }
+        }
+    };
+    let anna = user("anna@refs.test", "Sales User").await;
+    let vera = user("vera@refs.test", "CRM Viewer").await;
+    let count = |r: &'static str| {
+        let k = k.clone();
+        async move {
+            let mut tx = k.db.system_tx().await.unwrap();
+            sqlx::query_scalar::<_, i64>("select count(*) from e_activity where tenant_id = $1 and client_ref = $2")
+                .bind(tenant)
+                .bind(r)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap()
+        }
+    };
+    let make = |key: &'static str, who: &U| {
+        let inv = ferrum_kernel::capability::Invocation::new(
+            "crm.activity.create",
+            json!({"values": {"activity_type": "Task", "subject": "Ring Acme", "client_ref": "r-1"}}),
+        )
+        .key(key);
+        let (k2, ctx) = (who.k.clone(), who.ctx.clone());
+        async move { k2.invoke(&ctx, inv).await }
+    };
+    // an_activity_sent_twice_is_made_once
+    make("k1", &anna).await.expect("made");
+    let again = make("k2", &anna).await.expect_err("the same ref under another key");
+    assert!(format!("{again:?}").contains("client_ref"), "the refusal names the ref: {again:?}");
+    assert_eq!(count("r-1").await, 1, "made once");
+    // a_person_without_crm_write_is_refused
+    let refused_to_write = vera.k.insert(&vera.ctx, "Activity", obj(json!({"activity_type": "Task", "subject": "No", "client_ref": "r-2"}))).await;
+    assert!(matches!(refused_to_write, Err(Error::Forbidden(_))), "{refused_to_write:?}");
+    assert_eq!(count("r-2").await, 0, "no row");
 }

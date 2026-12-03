@@ -7,7 +7,7 @@
 
 <br>
 
-[![Version](https://img.shields.io/badge/version-0.22.1-0f766e?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.23.0-0f766e?style=flat-square)](CHANGELOG.md)
 [![Licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-blue?style=flat-square)](LICENSE)
 [![Ferrum platform](https://img.shields.io/badge/runs%20on-Ferrum-2f5bea?style=flat-square)](https://github.com/CBFerrum/Ferrum)
 ![Rust](https://img.shields.io/badge/Rust-server-b7410e?style=flat-square&logo=rust)
@@ -39,7 +39,7 @@ priced and taxed by the same engine that invoices it.
 
 | | |
 |---|---|
-| **Version** | 0.22.1 (packages: `crm` 0.13.1, `crm_erp` 0.1.2, `crm_comms` 0.1.0, `crm_sign` 0.1.0) |
+| **Version** | 0.23.0 (packages: `crm` 0.13.2, `crm_erp` 0.1.2, `crm_comms` 0.1.0, `crm_sign` 0.1.0) |
 | **Kind** | Its own interface at `/crm/` (pipeline board, Today, deal, account, quotation, sequence and forecast pages) plus Ferrum's standard lists and forms for every record |
 | **What it adds** | 36 entities (24 records and 12 line tables), 4 roles, 13 reports, 2 print and document formats, 2 messages, 1 connection, 1 menu with 41 entries, 5 create shortcuts, 5 notification kinds |
 | **Depends on** | Ferrum platform `>=0.4.0, <0.5`; core, contacts, parties and products packages. Quotation tax and sales orders come with the `crm_erp` connector and ERP |
@@ -382,7 +382,7 @@ Notes. 🟡 for a leader means a paid add-on, a marketplace app or only part of 
 4. Calendar events Mail keeps in step are filed as meetings.
 5. One level; rules by discount and total; one approver role.
 6. The platform assistant answers questions about records; nothing summarises a record or suggests a next step yet.
-7. A responsive web interface with touch menus on the board; no native app and no offline cache for CRM screens yet.
+7. A responsive web interface with touch menus on the board; Today's activities open and are added or ticked off without a connection in the browser app (kept on the device under the workspace's lease, sent once when it is back; the app can be installed on a phone); no native shell.
 8. Odoo Community is open source; Odoo Enterprise is not.
 10. Plans with tiers (amounts, or percents of a target as accelerators), splits on deals, and statements that state differences, so a clawback or top-up is a line; no payout to payroll or payables yet.
 11. Fill In Company Details asks a connection the workspace describes (Company details by domain, off as shipped, on a placeholder address): only the organization's domain goes out, and only an answer that passes CRM's checks fills a field that was empty; no provider ships and none was tried
@@ -402,7 +402,7 @@ Notes. 🟡 for a leader means a paid add-on, a marketplace app or only part of 
 - **Reach-out channels:** built-in telephony, WhatsApp, SMS, live chat and a business-card scan.
 - **Data services:** a ready provider for company details (CRM asks a connection the workspace describes; none ships) and lead-ad sync (Meta, Google, LinkedIn).
 - **Revenue models:** product bundles, subscriptions, renewals and commission.
-- **Mobile:** a native app with offline use.
+- **Mobile:** a native app (today's activities already work offline in the browser app).
 - **Intelligence:** AI summaries, next best action, predicted close and deal risk.
 - **Sharing:** many-level manager visibility and sharing one record with a user or team.
 - **Ready-made dashboards** and a sandbox with copied data.
@@ -422,6 +422,7 @@ Notes. 🟡 for a leader means a paid add-on, a marketplace app or only part of 
 
 ### ✅ Recently shipped
 
+- [x] **0.23.0**: Today's activities open without a connection, and an activity can be added or ticked off there and is sent once when the connection is back; the app can be installed on a phone.
 - [x] **0.22.1**: CRM ships no placeholder mailbox connections: a mailbox is connected by sign-in in Mail, and CRM files what Mail stores.
 - [x] **0.22.0**: A quotation goes for signature through Sign (package `crm_sign`); a signature accepts it and keeps the sealed PDF.
 - [x] **0.21.0**: Company details from a domain through a connection the workspace describes; a won deal's splits are changed only by a Sales Manager; Campaigns can tell CRM that a lead opened or clicked a marketing email.
@@ -482,7 +483,7 @@ Notes. 🟡 for a leader means a paid add-on, a marketplace app or only part of 
 - [ ] Assignment on any field, by capacity or leave, for deals and accounts too.
 - [ ] Manager visibility across several levels; sharing one record with a user or team.
 - [ ] Import that updates or skips existing records, with a dry run.
-- [ ] A native mobile app with offline use and a business-card scan.
+- [ ] A native mobile app and a business-card scan. Today's activities work offline in the browser app (0.23.0).
 - [ ] Partner portal with deal registration; customer portal for quotes and orders.
 - [ ] Slack and Teams alerts.
 - [ ] Field-level hiding of margin and competitor prices.
@@ -569,7 +570,7 @@ docs/             connection notes and screenshots
 
 ## 📜 Changelog
 
-Every version is in [CHANGELOG.md](CHANGELOG.md). The latest is **0.22.1**.
+Every version is in [CHANGELOG.md](CHANGELOG.md). The latest is **0.23.0**.
 
 ## 🤝 Contributing
 

@@ -312,6 +312,8 @@
     - {name: completed_at, type: datetime, read_only: true, no_copy: true}
     - {name: overdue_told, type: check, read_only: true, hidden: true, no_copy: true, description: "Its assignee was told it is overdue"}
     - {name: calendar_event, type: data, read_only: true, hidden: true, no_copy: true, index: true, description: "The calendar event a meeting was made from: it follows the event when it moves or is cancelled"}
+    - {name: client_ref, type: data, max_length: 80, hidden: true, no_copy: true, description: "The ref a phone made this activity under, so that sent again it is not made twice"}
+  unique: [[client_ref]]
   actions:
     - name: complete
       label: Mark as Done

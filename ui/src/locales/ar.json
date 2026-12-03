@@ -391,5 +391,13 @@
   "{submitted} of {total} submitted": "{submitted} of {total} submitted",
   "{value} on {date}": "{value} on {date}",
   "{value} once weighted by probability": "{value} بعد الترجيح بالاحتمال",
-  "{value} won": "{value} رابحة"
+  "{value} won": "{value} رابحة",
+  "Something was not accepted: see Not sent": "لم يُقبل شيء: انظر «لم يُرسل»",
+  "This device cannot keep it. Try again when you are online.": "لا يستطيع هذا الجهاز حفظه. حاول مرة أخرى عند الاتصال.",
+  "Task: {value}": "مهمة: {value}",
+  "Not sent": "لم يُرسل",
+  "Discard": "تجاهل",
+  "Waiting to send": "بانتظار الإرسال",
+  "You are offline: this is what was kept on this device at {time}": "أنت غير متصل: هذا ما حُفظ على هذا الجهاز في {time}",
+  "activity": "نشاط"
 }

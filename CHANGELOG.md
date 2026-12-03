@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.23.0
+
+Package `crm` 0.13.2. Needs a platform with the shared outbox (S13 C1). The interface is rebuilt in the build phase.
+
+- **Today without a connection.** Today keeps, under the workspace's lease, the person's open activities due within the week and the
+  deals and leads to follow up, and shows them with a warning when the server cannot be reached. An activity made there, or ticked
+  off, is held in the shared outbox with its key and sent in order, once, when the connection is back; what the server refuses is
+  listed under Not sent until the person discards it. A new activity carries a `client_ref` (unique), so sent twice it is made once.
+  The app has its own worker for `/crm/today` and may be installed on a phone. Deals and contacts stay read-only offline.
+
 ## 0.22.1
 
 Package `crm` 0.13.1. No interface change.

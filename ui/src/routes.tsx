@@ -1,10 +1,12 @@
 // CRM's route table, apart from the page that mounts it so a test can mount the real thing.
 
 import { lazy, Suspense, useEffect } from "react";
-import { Link, type RouteObject, useParams, useRouteError } from "react-router";
+import { Link, Outlet, type RouteObject, useParams, useRouteError } from "react-router";
 import { shell, t } from "@ferrum/client";
 import { ListSkeleton, ReaderSkeleton, StatePanel } from "@ferrum/kit";
+import { useMetaIndex } from "@ferrum/records";
 import { RequireAuth } from "@ferrum/records/frame";
+import { unreachable } from "./offline";
 import { Board } from "./Board";
 import { Problem } from "./states";
 
@@ -23,6 +25,18 @@ function RouteError() {
 function NotFound() {
   return (
     <StatePanel kind="empty" title={t("Page not found")} action={<Link className="btn btn-default btn-md" to="/">{t("Go to CRM's home")}</Link>} />
+  );
+}
+
+/** The records frame asks the server who is signed in, which it cannot without a connection: then the page opens bare, and the
+ *  pages that need the server say so themselves (Today opens from what this device kept: offline.ts). */
+function Gate() {
+  return unreachable(useMetaIndex().error) ? (
+    <main id="main" tabIndex={-1}>
+      <Outlet />
+    </main>
+  ) : (
+    <RequireAuth />
   );
 }
 
@@ -64,7 +78,7 @@ export const routes: RouteObject[] = [
       element: (
         <>
           <Started />
-          <RequireAuth />
+          <Gate />
         </>
       ),
       errorElement: <RouteError />,
