@@ -127,6 +127,7 @@ async fn scenario() {
     sequence_opt_out(&admin, &company).await;
     resume(&admin, &company).await;
     sequence_repeat(&admin, tenant, &company).await;
+    a_shared_deal_shows_no_one_s_filed_mail(&admin, tenant, &company).await;
 }
 
 /// CRM ships one connection (company details by domain) and no placeholder mailbox: a person connects their mailbox by sign-in
@@ -494,4 +495,40 @@ async fn sequence_repeat(admin: &U, tenant: Uuid, company: &Value) {
     tx.commit().await.unwrap();
     ferrum_app_crm::maintenance(k, tenant).await.unwrap();
     assert_eq!((mails().await.len(), admin.get("SequenceEnrolment", en).await["status"].clone()), (2, json!("Completed")));
+}
+
+/// S9-6 (against the platform's S9-2, `ferrum.share`): mail filed on a lead by its address is its owner's own. A deal shared with
+/// someone shows them the deal's own entries and none of that mail; its owner's view of it still has the mail.
+async fn a_shared_deal_shows_no_one_s_filed_mail(admin: &U, tenant: Uuid, company: &Value) {
+    let k = &admin.k;
+    let person = |email: &'static str| {
+        let (k, admin_ctx) = (k.clone(), admin.ctx.clone());
+        async move {
+            let id = k.create_user(&admin_ctx, email, email, Some(PASSWORD), &["Sales User".to_string()], false).await.expect("user");
+            U { ctx: k.load_ctx(tenant, id, None, "it".into()).await.expect("user ctx"), k }
+        }
+    };
+    let (pat, quinn) = (person("pat@filed.test").await, person("quinn@filed.test").await);
+    let lead = uid(&pat
+        .insert("Lead", json!({"first_name": "Lena", "last_name": "Filed", "email": "lena@filed.test", "company": company, "assigned_to": "pat@filed.test"}))
+        .await);
+    let deal = uid(&pat
+        .insert("Opportunity", json!({"company": company, "opportunity_from": "Lead", "lead": lead.to_string(), "title": "Lena's deal", "amount": "100"}))
+        .await);
+    pat.insert("Activity", json!({"activity_type": "Note", "subject": "Own note", "opportunity": deal.to_string()})).await;
+    received(admin, tenant, "lena@filed.test", "Hello from Lena", json!({})).await;
+    assert_eq!(titles(&pat.timeline("Opportunity", deal).await, "email"), ["Hello from Lena"], "its owner sees the mail filed on the lead");
+    k.invoke(
+        &pat.ctx,
+        ferrum_kernel::capability::Invocation::new(
+            "ferrum.share",
+            json!({"entity": "Opportunity", "id": deal.to_string(), "user": quinn.ctx.user.to_string(), "access": "read"}),
+        )
+        .key("share-filed-1"),
+    )
+    .await
+    .expect("shared with Quinn");
+    let theirs = quinn.timeline("Opportunity", deal).await;
+    assert_eq!(titles(&theirs, "note"), ["Own note"], "the deal's own entries");
+    assert!(titles(&theirs, "email").is_empty(), "and no one's filed mail: {theirs}");
 }

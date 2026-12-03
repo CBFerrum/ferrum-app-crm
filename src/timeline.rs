@@ -25,7 +25,7 @@
 use chrono::{DateTime, Utc};
 use ferrum_domain::util::{id, rows, s};
 use ferrum_kernel::value::parse_datetime;
-use ferrum_kernel::{Ctx, Doc, Error, Filter, Kernel, ListQuery, Op, Result};
+use ferrum_kernel::{Ctx, Doc, Error, Filter, Kernel, ListQuery, Op, Reach, Result, Tx};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
@@ -86,6 +86,18 @@ async fn read(k: &Kernel, user: &Ctx, entity: &str, filters: Vec<Filter>, fields
         Err(Error::Forbidden(_)) => Ok((vec![], false)),
         Err(e) => Err(e),
     }
+}
+
+/// Of the records `rec` of `entity`, those the caller reaches by a rule of their own: only those show the mail filed on them
+/// by address, which is their owner's own (a deal reached through the reporting line or a share shows none of it, S9 R15).
+async fn by_rule(k: &Kernel, user: &Ctx, tx: &mut Tx, entity: &str, rec: Vec<Uuid>) -> Result<Vec<Uuid>> {
+    let mut mine = Vec::new();
+    for id in rec {
+        if matches!(k.reach(user, tx, entity, id).await?, Some(Reach::Rule(_))) {
+            mine.push(id);
+        }
+    }
+    Ok(mine)
 }
 
 fn when(v: Option<&str>) -> Option<DateTime<Utc>> {
@@ -155,7 +167,13 @@ pub(crate) async fn timeline(k: &Kernel, user: &Ctx, entity: &str, record: Uuid,
     if !["Lead", "Contact", "Prospect", "Customer", "Opportunity"].contains(&entity) {
         return Err(Error::NotFound(format!("a timeline for {entity}")));
     }
-    let subject = k.get(user, entity, record, false).await?;
+    // The record as the caller sees it: by a rule, the reporting line or a share (S9), where `get` is the rules alone.
+    let subject = {
+        let mut tx = k.db.tenant_tx(user.tenant).await?;
+        let seen = k.view_tx(user, &mut tx, entity, record, false).await?;
+        tx.commit().await?;
+        seen
+    };
     let title = s(&subject, "_title")
         .or(s(&subject, "lead_name"))
         .or(s(&subject, "full_name"))
@@ -260,6 +278,7 @@ pub(crate) async fn timeline(k: &Kernel, user: &Ctx, entity: &str, record: Uuid,
         let mut tx = k.db.tenant_tx(user.tenant).await?;
         for e in ["Lead", "Contact", "Prospect", "Customer", "Opportunity"] {
             let rec: Vec<Uuid> = set.of(e).iter().filter_map(|x| x.parse().ok()).collect();
+            let rec = by_rule(k, user, &mut tx, e, rec).await?;
             if rec.is_empty() {
                 continue;
             }
@@ -331,6 +350,7 @@ pub(crate) async fn timeline(k: &Kernel, user: &Ctx, entity: &str, record: Uuid,
         let mut tx = k.db.tenant_tx(user.tenant).await?;
         for e in ["Lead", "Contact", "Prospect", "Customer", "Opportunity"] {
             let rec: Vec<Uuid> = set.of(e).iter().filter_map(|x| x.parse().ok()).collect();
+            let rec = by_rule(k, user, &mut tx, e, rec).await?;
             if rec.is_empty() {
                 continue;
             }
@@ -492,7 +512,12 @@ pub(crate) async fn timeline(k: &Kernel, user: &Ctx, entity: &str, record: Uuid,
         for deal in deals.iter().take(DEALS) {
             let Ok(did) = deal.parse::<Uuid>() else { continue };
             let Ok(trail) = k.audit_trail(user, "Opportunity", did).await else { continue };
-            let title = k.get(user, "Opportunity", did, false).await.ok().and_then(|d| s(&d, "title").map(str::to_string));
+            let title = {
+                let mut tx = k.db.tenant_tx(user.tenant).await?;
+                let seen = k.view_tx(user, &mut tx, "Opportunity", did, false).await.ok();
+                tx.commit().await?;
+                seen.and_then(|d| s(&d, "title").map(str::to_string))
+            };
             for e in trail["events"].as_array().into_iter().flatten() {
                 let Some(change) = e["diff"].get("sales_stage").and_then(Value::as_array) else { continue };
                 let text = |v: Option<&Value>| v.and_then(Value::as_str).map(str::to_string);

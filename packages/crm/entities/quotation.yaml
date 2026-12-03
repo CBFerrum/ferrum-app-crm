@@ -22,6 +22,7 @@
 - name: Quotation
   label: Quotation
   kind: document
+  shareable: true
   module: crm
   submittable: true
   company_scoped: true

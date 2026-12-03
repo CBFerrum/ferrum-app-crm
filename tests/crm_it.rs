@@ -942,6 +942,7 @@ async fn scenario() {
     commissions(&k).await;
     report_reads(&k).await;
     activity_refs(&k).await;
+    reach_and_shares(&k).await;
     open_forms(&k).await;
 }
 
@@ -2962,4 +2963,111 @@ async fn activity_refs(k: &Arc<Kernel>) {
     let refused_to_write = vera.k.insert(&vera.ctx, "Activity", obj(json!({"activity_type": "Task", "subject": "No", "client_ref": "r-2"}))).await;
     assert!(matches!(refused_to_write, Err(Error::Forbidden(_))), "{refused_to_write:?}");
     assert_eq!(count("r-2").await, 0, "no row");
+}
+
+/// S9-6 (written against the platform's S9-1 and S9-2: the capabilities `ferrum.manager.set` and `ferrum.share` as the design
+/// gives them, `{user, manager}` and `{entity, id, user | team: {entity, id}, access}`, with a user's id): what a manager sees
+/// of the deals of those below them in the reporting line, and of one deal shared with a person or a team.
+async fn reach_and_shares(k: &Arc<Kernel>) {
+    let tenant = k
+        .create_tenant(NewTenant {
+            slug: "reach".into(),
+            name: "Reach".into(),
+            admin_email: "admin@reach.test".into(),
+            admin_password: PASSWORD.into(),
+            admin_name: None,
+            packages: vec!["crm".into(), "crm_erp".into()],
+            settings: Some(json!({"timezone": "Etc/UTC"})),
+        })
+        .await
+        .expect("tenant");
+    let session = k.login("reach", "admin@reach.test", PASSWORD).await.expect("login");
+    let admin = U { k: k.clone(), ctx: k.load_ctx(tenant, session.user, Some(session.token_version), "it".into()).await.expect("ctx") };
+    let inr = admin.one("Currency", json!({"code": "INR"})).await;
+    let company = admin.insert("Company", json!({"company_name": "Reach", "abbr": "RC", "default_currency": inr["id"]})).await;
+    let cid = uid(&company).to_string();
+    let mut ids: HashMap<&str, Uuid> = HashMap::new();
+    for email in ["anna@reach.test", "ben@reach.test", "carl@reach.test", "dave@reach.test", "maria@reach.test"] {
+        let id = k.create_user(&admin.ctx, email, email, Some(PASSWORD), &["Sales User".to_string()], false).await.expect("user");
+        ids.insert(email, id);
+    }
+    let who = |email: &'static str| {
+        let (k, id) = (k.clone(), ids[email]);
+        async move { U { ctx: k.load_ctx(tenant, id, None, "it".into()).await.expect("user ctx"), k } }
+    };
+    let (anna, ben, carl, dave, maria) =
+        (who("anna@reach.test").await, who("ben@reach.test").await, who("carl@reach.test").await, who("dave@reach.test").await, who("maria@reach.test").await);
+    let acme = admin.insert("Customer", json!({"customer_name": "Reach Acme"})).await["id"].clone();
+    let deal = |who: &U, title: &str| {
+        let (k, ctx, acme, title, cid) = (who.k.clone(), who.ctx.clone(), acme.clone(), title.to_string(), cid.clone());
+        async move {
+            uid(&k
+                .insert(&ctx, "Opportunity", obj(json!({"company": cid, "opportunity_from": "Customer", "customer": acme, "title": title, "amount": "1000"})))
+                .await
+                .expect("deal"))
+        }
+    };
+    let titles = |rows: Vec<Doc>| -> Vec<String> {
+        let mut v: Vec<String> = rows.iter().filter_map(|r| r["title"].as_str().map(str::to_string)).collect();
+        v.sort();
+        v
+    };
+    let (d_anna, d_ben) = (deal(&anna, "Anna's deal").await, deal(&ben, "Ben's deal").await);
+    let share = |from: &U, id: Uuid, to: Value, access: &str| {
+        let (k, ctx) = (from.k.clone(), from.ctx.clone());
+        let mut input = json!({"entity": "Opportunity", "id": id.to_string(), "access": access});
+        input.as_object_mut().unwrap().extend(to.as_object().cloned().unwrap());
+        async move { k.invoke(&ctx, ferrum_kernel::capability::Invocation::new("ferrum.share", input).key(format!("share-{id}-{}", Uuid::new_v4()))).await }
+    };
+
+    // a_manager_sees_deals_of_everyone_below_and_changes_none
+    for report in ["anna@reach.test", "ben@reach.test"] {
+        k.invoke(
+            &admin.ctx,
+            ferrum_kernel::capability::Invocation::new(
+                "ferrum.manager.set",
+                json!({"user": ids[report].to_string(), "manager": ids["maria@reach.test"].to_string()}),
+            )
+            .key(format!("line-{report}")),
+        )
+        .await
+        .expect("a line");
+    }
+    assert_eq!(titles(maria.list("Opportunity", json!({})).await), ["Anna's deal", "Ben's deal"], "the manager sees what is below them");
+    assert_eq!(titles(carl.list("Opportunity", json!({})).await), Vec::<String>::new(), "a peer sees none");
+    let changed = maria.k.update(&maria.ctx, "Opportunity", d_anna, obj(json!({"title": "Maria's now"})), None).await;
+    assert!(matches!(changed, Err(Error::Forbidden(_) | Error::NotFound(_))), "the line reads and changes none: {changed:?}");
+    assert_eq!(anna.get("Opportunity", d_anna).await["title"], json!("Anna's deal"));
+
+    // a_deal_shared_with_a_rep_reaches_them_and_not_their_peers
+    share(&anna, d_anna, json!({"user": ids["carl@reach.test"].to_string()}), "read").await.expect("shared with Carl");
+    assert_eq!(titles(carl.list("Opportunity", json!({})).await), ["Anna's deal"], "the one deal, not Ben's");
+    assert!(matches!(dave.k.get(&dave.ctx, "Opportunity", d_anna, false).await, Err(Error::NotFound(_))), "not their peers");
+
+    // a_deal_shared_with_a_sales_team_reaches_its_members_and_manager_until_it_is_off
+    let team = uid(&admin.insert("SalesTeam", json!({"team_name": "North", "manager": "maria@reach.test", "members": [{"person": "dave@reach.test"}]})).await);
+    share(&ben, d_ben, json!({"team": {"entity": "SalesTeam", "id": team.to_string()}}), "read").await.expect("shared with the team");
+    assert_eq!(titles(dave.list("Opportunity", json!({})).await), ["Ben's deal"], "a member of the team reaches it");
+    admin.update("SalesTeam", team, json!({"disabled": true})).await;
+    assert!(matches!(dave.k.get(&dave.ctx, "Opportunity", d_ben, false).await, Err(Error::NotFound(_))), "the team is off: nothing");
+
+    // a_write_share_cannot_move_a_deal_into_a_territory_through_its_lead
+    let north = uid(&admin.insert("Territory", json!({"territory_name": "North", "people": [{"person": "dave@reach.test"}]})).await);
+    let lead = uid(&admin
+        .insert("Lead", json!({"first_name": "Lena", "last_name": "North", "company": cid, "territory": north.to_string(), "assigned_to": "anna@reach.test"}))
+        .await);
+    share(&anna, d_anna, json!({"user": ids["ben@reach.test"].to_string()}), "write").await.expect("a write share for Ben");
+    let moved = ben.k.update(&ben.ctx, "Opportunity", d_anna, obj(json!({"lead": lead.to_string()})), None).await;
+    assert!(moved.is_err(), "a save that would change who reaches the deal is refused: {moved:?}");
+    assert!(anna.get("Opportunity", d_anna).await["lead"].is_null(), "unchanged");
+    assert!(dave.k.get(&dave.ctx, "Opportunity", d_anna, false).await.is_err(), "the territory's person does not reach it");
+
+    // the_pipeline_report_counts_shared_and_reports_deals
+    let param = ("company", cid.clone());
+    let carls = carl.report("sales_pipeline", std::slice::from_ref(&param)).await;
+    assert_eq!((carls["totals"]["count"].clone(), dec(&carls["totals"]["amount"])), (json!(1), n("1000")), "Carl's pipeline is the one deal shared with him");
+    let marias = maria.report("sales_pipeline", std::slice::from_ref(&param)).await;
+    assert_eq!(marias["totals"]["count"], json!(2), "the manager's counts the deals below her");
+    let daves = dave.report("sales_pipeline", std::slice::from_ref(&param)).await;
+    assert_eq!(daves["totals"]["count"], json!(0), "Dave's has none (his team is off)");
 }

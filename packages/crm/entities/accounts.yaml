@@ -28,6 +28,7 @@
 - name: SalesTeam
   label: Sales Team
   kind: master
+  team: {members: [manager, members.person], off: disabled, for: [Lead, Opportunity, Quotation, Activity]}
   module: crm
   title_field: team_name
   description: "A manager and the people they lead. A person can be in more than one team; their leads, deals, quotations and activities are their first team's unless another of theirs is chosen, and the manager sees and works them."

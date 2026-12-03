@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.24.0
+
+Package `crm` 0.14.0 (new package keys: `shareable`, `team`, `below`). Needs the platform's S9-1 and S9-2; it does not load on one without them.
+Campaigns' `campaigns_crm` must use `>=0.13.0, <1` for `crm.lead.record_engagement` (a package at 0.14 no longer matches `^0.13`).
+
+- **Sharing and the line.** A Sales User reads, through the reporting line, the leads, deals, activities, quotations, targets,
+  enrolments and forecasts of everyone below them, and changes none. A lead, a deal, an activity and a quotation can be shared with
+  a person or a sales team (a team's manager and members, until the team is switched off).
+- The timeline opens a record as the caller sees it (by a rule, the line or a share), and shows mail filed on a person by address only
+  to someone who reaches that record by a rule of their own; reports count what the caller sees, shares and the line included.
+
 ## 0.23.0
 
 Package `crm` 0.13.2. Needs a platform with the shared outbox (S13 C1). The interface is rebuilt in the build phase.

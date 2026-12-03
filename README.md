@@ -7,7 +7,7 @@
 
 <br>
 
-[![Version](https://img.shields.io/badge/version-0.23.0-0f766e?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.24.0-0f766e?style=flat-square)](CHANGELOG.md)
 [![Licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-blue?style=flat-square)](LICENSE)
 [![Ferrum platform](https://img.shields.io/badge/runs%20on-Ferrum-2f5bea?style=flat-square)](https://github.com/CBFerrum/Ferrum)
 ![Rust](https://img.shields.io/badge/Rust-server-b7410e?style=flat-square&logo=rust)
@@ -39,7 +39,7 @@ priced and taxed by the same engine that invoices it.
 
 | | |
 |---|---|
-| **Version** | 0.23.0 (packages: `crm` 0.13.2, `crm_erp` 0.1.2, `crm_comms` 0.1.0, `crm_sign` 0.1.0) |
+| **Version** | 0.24.0 (packages: `crm` 0.14.0, `crm_erp` 0.1.2, `crm_comms` 0.1.0, `crm_sign` 0.1.0) |
 | **Kind** | Its own interface at `/crm/` (pipeline board, Today, deal, account, quotation, sequence and forecast pages) plus Ferrum's standard lists and forms for every record |
 | **What it adds** | 36 entities (24 records and 12 line tables), 4 roles, 13 reports, 2 print and document formats, 2 messages, 1 connection, 1 menu with 41 entries, 5 create shortcuts, 5 notification kinds |
 | **Depends on** | Ferrum platform `>=0.4.0, <0.5`; core, contacts, parties and products packages. Quotation tax and sales orders come with the `crm_erp` connector and ERP |
@@ -362,7 +362,7 @@ Compared with Salesforce Sales Cloud, HubSpot Sales Hub, Microsoft Dynamics 365 
 | Commission and incentive plans | 🟡 [10] | 🟡 | 🟡 | 🟡 | ❌ | ✅ | 🟡 |
 | Teams and territories with record visibility | ✅ | ✅ | 🟡 | ✅ | 🟡 | ✅ | 🟡 |
 | Role hierarchy visibility across many levels | ❌ | ✅ | 🟡 | ✅ | ❌ | ✅ | ❌ |
-| Sharing a single record with a user or team | ❌ | ✅ | 🟡 | ✅ | 🟡 | ✅ | 🟡 |
+| Sharing a single record with a user or team | ✅ [12] | ✅ | 🟡 | ✅ | 🟡 | ✅ | 🟡 |
 | Record types with their own stages and fields | ✅ | ✅ | 🟡 | ✅ | ❌ | ✅ | ❌ |
 | Consent for calls and email, dated, with how given | ✅ | 🟡 | ✅ | 🟡 | 🟡 | ✅ | 🟡 |
 | Built-in telephony and call recording | ❌ | 🟡 | ✅ | 🟡 | 🟡 | ✅ | 🟡 |
@@ -386,6 +386,7 @@ Notes. 🟡 for a leader means a paid add-on, a marketplace app or only part of 
 8. Odoo Community is open source; Odoo Enterprise is not.
 10. Plans with tiers (amounts, or percents of a target as accelerators), splits on deals, and statements that state differences, so a clawback or top-up is a line; no payout to payroll or payables yet.
 11. Fill In Company Details asks a connection the workspace describes (Company details by domain, off as shipped, on a placeholder address): only the organization's domain goes out, and only an answer that passes CRM's checks fills a field that was empty; no provider ships and none was tried
+12. A deal, lead, activity or quotation is shared by its owner with a person or a sales team (read or write); a manager reads the records of everyone below them in the reporting line and changes none. Mail filed on a person by address shows only to who reaches the record by a rule of their own.
 9. Kits that include other items at no charge (on their own lines, carried to the sales order). No set price shared out over the components, and no configurator (options, attributes, guided selling).
 
 ### 🏆 Where Ferrum CRM stands out
@@ -404,7 +405,6 @@ Notes. 🟡 for a leader means a paid add-on, a marketplace app or only part of 
 - **Revenue models:** product bundles, subscriptions, renewals and commission.
 - **Mobile:** a native app (today's activities already work offline in the browser app).
 - **Intelligence:** AI summaries, next best action, predicted close and deal risk.
-- **Sharing:** many-level manager visibility and sharing one record with a user or team.
 - **Ready-made dashboards** and a sandbox with copied data.
 
 ### Known limits
@@ -422,6 +422,7 @@ Notes. 🟡 for a leader means a paid add-on, a marketplace app or only part of 
 
 ### ✅ Recently shipped
 
+- [x] **0.24.0**: A manager sees the deals of everyone below them in the reporting line; a lead, deal, activity or quotation is shared with a person or a sales team.
 - [x] **0.23.0**: Today's activities open without a connection, and an activity can be added or ticked off there and is sent once when the connection is back; the app can be installed on a phone.
 - [x] **0.22.1**: CRM ships no placeholder mailbox connections: a mailbox is connected by sign-in in Mail, and CRM files what Mail stores.
 - [x] **0.22.0**: A quotation goes for signature through Sign (package `crm_sign`); a signature accepts it and keeps the sealed PDF.
@@ -481,7 +482,7 @@ Notes. 🟡 for a leader means a paid add-on, a marketplace app or only part of 
 - [ ] Stage guidance and checklists.
 - [ ] First-response SLA timers on leads.
 - [ ] Assignment on any field, by capacity or leave, for deals and accounts too.
-- [ ] Manager visibility across several levels; sharing one record with a user or team.
+- [x] Manager visibility across several levels (the reporting line) and sharing one record with a person or a sales team (0.24.0; needs the platform's S9).
 - [ ] Import that updates or skips existing records, with a dry run.
 - [ ] A native mobile app and a business-card scan. Today's activities work offline in the browser app (0.23.0).
 - [ ] Partner portal with deal registration; customer portal for quotes and orders.
@@ -570,7 +571,7 @@ docs/             connection notes and screenshots
 
 ## 📜 Changelog
 
-Every version is in [CHANGELOG.md](CHANGELOG.md). The latest is **0.23.0**.
+Every version is in [CHANGELOG.md](CHANGELOG.md). The latest is **0.24.0**.
 
 ## 🤝 Contributing
 

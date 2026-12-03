@@ -9,7 +9,7 @@ use ferrum_domain::reports::{
     Params, ReportCompany, ReportSource, col, param_def, period, read_tx, readable_choice, readable_columns, readable_default, resolve_company,
 };
 use ferrum_domain::util::money;
-use ferrum_kernel::{Action, Ctx, Error, Kernel, Result, Tx, row_scope};
+use ferrum_kernel::{Ctx, Error, Kernel, Result, Tx, view_scope};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use sqlx::{Postgres, QueryBuilder};
@@ -226,10 +226,11 @@ fn readable_only(ctx: &Ctx, report: &str, out: &mut Value) {
     }
 }
 
-/// Restricts `alias` to the rows of `entity` the caller may read (owner and company scopes).
+/// Restricts `alias` to the rows of `entity` the caller may see: by a rule of theirs, through the reporting line (`below`) or
+/// because a deal was shared with them or their team (S9), where `row_scope` is the rules alone.
 pub(crate) fn scope(k: &Kernel, ctx: &Ctx, entity: &str, qb: &mut QueryBuilder<Postgres>, alias: &str) -> Result<()> {
     let ent = k.entity(ctx, entity)?;
-    row_scope(ctx, &ent, Action::Read)?.push_sql(qb, alias);
+    view_scope(ctx, &ent, true)?.push_sql(qb, alias);
     Ok(())
 }
 

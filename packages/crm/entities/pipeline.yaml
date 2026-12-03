@@ -1,6 +1,7 @@
 - name: Lead
   label: Lead
   kind: document
+  shareable: true
   module: crm
   title_field: lead_name
   mergeable: true
@@ -195,6 +196,7 @@
   label: Opportunity
   label_plural: Opportunities
   kind: document
+  shareable: true
   module: crm
   title_field: title
   company_scoped: true
@@ -290,6 +292,7 @@
   label: Activity
   label_plural: Activities
   kind: document
+  shareable: true
   module: crm
   title_field: subject
   owner_fields: [assigned_to]

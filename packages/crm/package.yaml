@@ -1,5 +1,5 @@
 package: crm
-version: 0.13.2
+version: 0.14.0
 label: CRM
 description: Leads, opportunities and the sales pipeline, prospects, contacts and addresses, campaigns, activities and quotations.
 # Contacts, customers and items are shared with other apps; ERP's sales orders and taxes come with
@@ -88,10 +88,10 @@ roles:
   - name: Sales User
     description: "Works the leads, opportunities and activities they own, and their quotations; a team's manager works its team's too, and a territory's sales people the leads and deals in it."
     permissions:
-      - {entity: Lead, read: true, write: true, create: true, delete: true, export: true, if_owner: true}
-      - {entity: Opportunity, read: true, write: true, create: true, delete: true, export: true, if_owner: true}
-      - {entity: Activity, read: true, write: true, create: true, delete: true, if_owner: true}
-      - {entity: Quotation, read: true, write: true, create: true, delete: true, submit: true, cancel: true, if_owner: true}
+      - {entity: Lead, read: true, write: true, create: true, delete: true, export: true, if_owner: true, below: [read]}
+      - {entity: Opportunity, read: true, write: true, create: true, delete: true, export: true, if_owner: true, below: [read]}
+      - {entity: Activity, read: true, write: true, create: true, delete: true, if_owner: true, below: [read]}
+      - {entity: Quotation, read: true, write: true, create: true, delete: true, submit: true, cancel: true, if_owner: true, below: [read]}
       # A sales team's manager: its people's records (each record is its owner's team's unless another is chosen).
       - {entity: Lead, read: true, write: true, export: true, via: sales_team.manager}
       - {entity: Opportunity, read: true, write: true, export: true, via: sales_team.manager}
@@ -101,7 +101,7 @@ roles:
       - {entity: Lead, read: true, write: true, via: territory.reach.person}
       - {entity: Opportunity, read: true, write: true, via: territory.reach.person}
       # Their own targets, and their teams'.
-      - {entity: SalesTarget, read: true, if_owner: true}
+      - {entity: SalesTarget, read: true, if_owner: true, below: [read]}
       - {entity: SalesTarget, read: true, via: sales_team.manager}
       - {entity: SalesTarget, read: true, via: sales_team.members.person}
       - {entity: SalesTeam, read: true}
@@ -124,11 +124,11 @@ roles:
       - {entity: LostReason, read: true}
       - {entity: Sequence, read: true}
       - {entity: RecordType, read: true}
-      - {entity: SequenceEnrolment, read: true, write: true, create: true, if_owner: true}
+      - {entity: SequenceEnrolment, read: true, write: true, create: true, if_owner: true, below: [read]}
       - {entity: SequenceEnrolment, read: true, write: true, via: sales_team.manager}
-      - {entity: ForecastSubmission, read: true, write: true, create: true, if_owner: true}
+      - {entity: ForecastSubmission, read: true, write: true, create: true, if_owner: true, below: [read]}
       - {entity: ForecastSubmission, read: true, write: true, via: sales_team.manager}
-      - {entity: ForecastSnapshot, read: true, if_owner: true}
+      - {entity: ForecastSnapshot, read: true, if_owner: true, below: [read]}
       - {entity: ForecastSnapshot, read: true, via: sales_team.manager}
       # What they are owed: their own commission statements, never the plans (rates, colleagues).
       - {entity: CommissionStatement, read: true, if_owner: true}
