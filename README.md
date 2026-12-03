@@ -334,6 +334,25 @@ Lines and child tables (opportunity items, contacts and competitors, quotation i
 | Outside mailbox and calendar | A person connects their Gmail or Microsoft 365 mailbox and calendar by sign-in in Mail (Mail 0.36 and later); CRM files that mail and those meetings on people as it does any other | Mail 0.36 or later |
 | REST, MCP, webhooks | Every record and action | API keys |
 
+## 🔗 Calling CRM from another system
+
+A system of yours (a website, a data warehouse, a marketing tool) calls CRM through its operations with a secret key. Make the key an
+integration's, or a person's own, and narrow it to the app `crm`: it then reaches CRM's operations and none of ERP's, though CRM is
+built on ERP, and it passes only the capability door (`POST /api/capabilities/{operation}`), not the records API.
+
+What an integration usually calls:
+
+| To | Operation |
+|---|---|
+| Make a lead | `crm.lead.create` (web-to-lead is Forms' mapping onto it, not CRM's) |
+| Tell CRM a lead opened or clicked a marketing mail | `crm.lead.record_engagement` (what Campaigns calls) |
+| Read and list deals | `crm.opportunity.read`, `crm.opportunity.list` |
+| Read a quotation | `crm.quotation.read` |
+
+Every action of CRM carries a contract (its effect, what it completes, what it returns), so an operation's answer is what the contract
+says, and a call with a key of your own that is made again answers `repeated`. A person's key acts with that person's rights, never more.
+What the key's owner may not read is not in the answer.
+
 ## 📊 How it compares
 
 Compared with Salesforce Sales Cloud, HubSpot Sales Hub, Microsoft Dynamics 365 Sales, Pipedrive, Zoho CRM and, as an open-source option, Odoo CRM.

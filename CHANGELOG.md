@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Calling CRM from another system.** A README section on calling CRM with a key narrowed to the app, and `tests/api_it.rs` (a key
+  narrowed to `crm` makes a lead and is refused ERP's sales invoice and the records API; an integration's key lists deals and not
+  accounting's entries, ignored until the platform's integrations are on main). No product code.
+
 ## 0.23.0
 
 Package `crm` 0.13.2. Needs a platform with the shared outbox (S13 C1). The interface is rebuilt in the build phase.
