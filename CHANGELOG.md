@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.22.1
+
+Package `crm` 0.13.1. No interface change.
+
+- **No placeholder mailbox connections.** The two connections that shipped turned off on placeholder addresses (a shared mailbox and a
+  person's own) are gone: a person connects their Gmail or Microsoft 365 mailbox and calendar by sign-in in Mail (Mail 0.36 and later),
+  which stores that mail as Communications of its own, and CRM files it on people by exact address as it does any other mail. Nothing is
+  migrated (nothing was launched); a connection a workspace saved under one of the old names stays its own. Company details by domain stays.
+
 ## 0.22.0
 
 Package `crm` 0.13.0 (unchanged), new package `crm_sign` 0.1.0 and connector `crm-sign`. Needs the same platform as 0.21.0.

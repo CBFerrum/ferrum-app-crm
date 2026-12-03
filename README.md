@@ -7,7 +7,7 @@
 
 <br>
 
-[![Version](https://img.shields.io/badge/version-0.22.0-0f766e?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.22.1-0f766e?style=flat-square)](CHANGELOG.md)
 [![Licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-blue?style=flat-square)](LICENSE)
 [![Ferrum platform](https://img.shields.io/badge/runs%20on-Ferrum-2f5bea?style=flat-square)](https://github.com/CBFerrum/Ferrum)
 ![Rust](https://img.shields.io/badge/Rust-server-b7410e?style=flat-square&logo=rust)
@@ -39,9 +39,9 @@ priced and taxed by the same engine that invoices it.
 
 | | |
 |---|---|
-| **Version** | 0.22.0 (packages: `crm` 0.13.0, `crm_erp` 0.1.2, `crm_comms` 0.1.0, `crm_sign` 0.1.0) |
+| **Version** | 0.22.1 (packages: `crm` 0.13.1, `crm_erp` 0.1.2, `crm_comms` 0.1.0, `crm_sign` 0.1.0) |
 | **Kind** | Its own interface at `/crm/` (pipeline board, Today, deal, account, quotation, sequence and forecast pages) plus Ferrum's standard lists and forms for every record |
-| **What it adds** | 36 entities (24 records and 12 line tables), 4 roles, 13 reports, 2 print and document formats, 2 messages, 2 connections, 1 menu with 41 entries, 5 create shortcuts, 5 notification kinds |
+| **What it adds** | 36 entities (24 records and 12 line tables), 4 roles, 13 reports, 2 print and document formats, 2 messages, 1 connection, 1 menu with 41 entries, 5 create shortcuts, 5 notification kinds |
 | **Depends on** | Ferrum platform `>=0.4.0, <0.5`; core, contacts, parties and products packages. Quotation tax and sales orders come with the `crm_erp` connector and ERP |
 | **Works with** | ERP (orders, invoices), Mail (communications and calendar events), Helpdesk (tickets on the account page), Bookings, Forms |
 | **Languages** | English, Arabic, Hindi |
@@ -331,7 +331,7 @@ Lines and child tables (opportunity items, contacts and competitors, quotation i
 | Helpdesk, Bookings | Tickets and bookings appear on the timeline and the account page | The app installed |
 | Forms | A form response can create a lead, which assignment rules then take | Forms installed |
 | Platform messages | Quotation mail and notices use editable templates and channels | Mail or an SMTP sender |
-| Outside mailbox and calendar | Two connections, turned off, ship as templates: a shared mailbox and a person's own. They read message headers only (never bodies or files) and need a provider's addresses, scopes and client | A provider account and OAuth client; see [docs/connections.md](docs/connections.md) |
+| Outside mailbox and calendar | A person connects their Gmail or Microsoft 365 mailbox and calendar by sign-in in Mail (Mail 0.36 and later); CRM files that mail and those meetings on people as it does any other | Mail 0.36 or later |
 | REST, MCP, webhooks | Every record and action | API keys |
 
 ## 📊 How it compares
@@ -378,8 +378,8 @@ Notes. 🟡 for a leader means a paid add-on, a marketplace app or only part of 
 
 1. A lead a person enters is refused (unless they tick Allow Duplicate) when an open lead, a customer, a contact or a prospect has its email or phone; a prospect when another prospect has its email, phone or website domain, or a customer its email or phone. A refusal names the record only to someone who may open it. A lead repeating a converted, lost or junk lead is saved and linked. Matching is exact (whole email, a phone's last ten digits); contacts and customers themselves are checked only afterwards, by the platform's merge.
 2. A stage asks for six fixed things (amount, close date, primary contact, next step, lines, submitted quotation) and any field of the deal, each maybe with a condition; a record type adds its own per stage. Asked when a person moves a deal forward into the stage; the engine's saves (an order winning a deal) are not held to them.
-3. Two connections ship turned off and read message headers only; a workspace fills in its provider's addresses and client. Mail's own accounts are the route today.
-4. Mail's calendar events are filed on people as meetings; the outside-provider calendar connection ships off and its events are not pulled.
+3. Mail connects the mailbox by sign-in; CRM files what Mail stores. Not run against a real provider.
+4. Calendar events Mail keeps in step are filed as meetings.
 5. One level; rules by discount and total; one approver role.
 6. The platform assistant answers questions about records; nothing summarises a record or suggests a next step yet.
 7. A responsive web interface with touch menus on the board; no native app and no offline cache for CRM screens yet.
@@ -422,6 +422,7 @@ Notes. 🟡 for a leader means a paid add-on, a marketplace app or only part of 
 
 ### ✅ Recently shipped
 
+- [x] **0.22.1**: CRM ships no placeholder mailbox connections: a mailbox is connected by sign-in in Mail, and CRM files what Mail stores.
 - [x] **0.22.0**: A quotation goes for signature through Sign (package `crm_sign`); a signature accepts it and keeps the sealed PDF.
 - [x] **0.21.0**: Company details from a domain through a connection the workspace describes; a won deal's splits are changed only by a Sales Manager; Campaigns can tell CRM that a lead opened or clicked a marketing email.
 - [x] **0.20.0**: Commission plans, splits and statements.
@@ -446,7 +447,7 @@ Notes. 🟡 for a leader means a paid add-on, a marketplace app or only part of 
 ### 🔜 Next up
 
 **Reaching people**
-- [ ] Connect a Gmail or Microsoft 365 mailbox by sign-in. The connections exist but need a provider's description and the platform's per-person pull.
+- [x] Connect a Gmail or Microsoft 365 mailbox by sign-in: Mail connects it and CRM files what Mail stores. Not run against a real provider.
 - [ ] Pull a calendar from an outside provider without inviting every guest again.
 - [ ] Web-to-lead with hidden fields (campaign, page) and a spam guard.
 - [ ] Telephony: click to call, automatic call log, recording.
@@ -568,7 +569,7 @@ docs/             connection notes and screenshots
 
 ## 📜 Changelog
 
-Every version is in [CHANGELOG.md](CHANGELOG.md). The latest is **0.22.0**.
+Every version is in [CHANGELOG.md](CHANGELOG.md). The latest is **0.22.1**.
 
 ## 🤝 Contributing
 
