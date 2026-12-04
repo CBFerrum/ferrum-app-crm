@@ -2956,7 +2956,7 @@ async fn activity_refs(k: &Arc<Kernel>) {
     // an_activity_sent_twice_is_made_once
     make("k1", &anna).await.expect("made");
     let again = make("k2", &anna).await.expect_err("the same ref under another key");
-    assert!(format!("{again:?}").contains("client_ref"), "the refusal names the ref: {again:?}");
+    assert!(matches!(&again, Error::Conflict(m) if m.contains("Client Ref")), "a conflict naming the ref: {again:?}");
     assert_eq!(count("r-1").await, 1, "made once");
     // a_person_without_crm_write_is_refused
     let refused_to_write = vera.k.insert(&vera.ctx, "Activity", obj(json!({"activity_type": "Task", "subject": "No", "client_ref": "r-2"}))).await;
