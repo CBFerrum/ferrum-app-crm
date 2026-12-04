@@ -185,7 +185,8 @@ async fn scenario() {
     packages.extend(ferrum_app_erp::packages().expect("ERP's packages"));
     // Without Mail: its connector (crm_comms) needs it, and is tested in mailbox_it.
     packages.extend(ferrum_app_crm::packages().expect("CRM's packages").into_iter().filter(|p| p.name() != "crm_comms"));
-    packages.extend(ferrum_app_sign::packages().expect("Sign's packages"));
+    // Without Payments: Sign's connector with it (sign_payments) needs it.
+    packages.extend(ferrum_app_sign::packages().expect("Sign's packages").into_iter().filter(|p| p.name() != "sign_payments"));
     let mut hooks = HookRegistry::default();
     ferrum_domain::register(&mut hooks);
     hooks.app("erp", &[], ferrum_app_erp::register);

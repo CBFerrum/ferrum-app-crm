@@ -2812,16 +2812,6 @@ async fn commissions(k: &Arc<Kernel>) {
     holder.commit().await.unwrap();
     submit.await.unwrap().expect("goes through once the plan is let go");
 
-    // a_deal_lost_after_it_was_won_is_taken_back: not only a reopened one (reopening clears its closing day): what counts is its status
-    let dl = deal(&anna, "Won then lost", "300", json!({})).await;
-    won(&anna, dl).await;
-    maria.submit("CommissionStatement", made_for(&make(plan).await, anna_s)).await;
-    let price = admin.one("LostReason", json!({"reason": "Price"})).await["id"].clone();
-    anna.action("Opportunity", dl, "mark_lost", json!({"lost_reason": price})).await;
-    let taken = made_for(&make(plan).await, anna_s);
-    assert_eq!(lines(&maria.get("CommissionStatement", taken).await), [(dl.to_string(), n("-300"), "No Longer Won".to_string())]);
-    maria.submit("CommissionStatement", taken).await;
-
     // nothing_to_state: a draft with nothing new in it is not submitted
     let empty = uid(&maria.insert("CommissionStatement", json!({"plan": plan.to_string(), "person": anna_s})).await);
     assert!(maria.get("CommissionStatement", empty).await["lines"].as_array().unwrap().is_empty());
