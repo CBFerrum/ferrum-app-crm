@@ -1,6 +1,7 @@
 - name: Lead
   label: Lead
   kind: document
+  agent: {money: false, decides: false, sends: false}
   module: crm
   title_field: lead_name
   mergeable: true
@@ -102,6 +103,7 @@
         compensate_with: undo_conversion
         completion: "The lead is Converted: a customer, a contact and an address exist (or the chosen ones are linked), its deals, quotations and activities point to the customer, and the conversion is recorded on the lead so it can be undone; a lead converted already is refused, not converted twice"
         returns: {type: object, properties: {entity: {type: string}, id: {type: string, format: uuid, "x-ferrum-link": Customer}, number: {type: [string, "null"]}, contact: {type: [string, "null"]}, address: {type: [string, "null"]}}}
+        agent: {money: false, destructive: false, decides: false}
     - name: undo_conversion
       label: Undo Conversion
       permission: write
@@ -111,7 +113,8 @@
         effect: transactional_action
         completion: "The lead has its deals, quotations and activities back and is no longer Converted; the customer, contact and address the conversion made are removed, unless something else uses them, and then nothing was undone"
         returns: {type: object, properties: {customer: {type: [string, "null"]}, status: {type: string}, removed: {type: array, items: {type: object, properties: {entity: {type: string}, id: {type: string}}}}}}
-    - {name: make_opportunity, label: Create Opportunity, permission: write, condition: "doc.status != 'Lost' && doc.status != 'Junk'", contract: {effect: transactional_action, completion: "A deal for the lead exists, linked to it, and the lead is Qualified when it was New or Contacted", returns: {type: object, properties: {entity: {type: string}, id: {type: string, format: uuid, "x-ferrum-link": Opportunity}, number: {type: [string, "null"]}}}}}
+        agent: {money: false, destructive: true, decides: false}
+    - {name: make_opportunity, label: Create Opportunity, permission: write, condition: "doc.status != 'Lost' && doc.status != 'Junk'", contract: {effect: transactional_action, completion: "A deal for the lead exists, linked to it, and the lead is Qualified when it was New or Contacted", returns: {type: object, properties: {entity: {type: string}, id: {type: string, format: uuid, "x-ferrum-link": Opportunity}, number: {type: [string, "null"]}}}, agent: {money: false, destructive: false, decides: false}}}
     - name: enrol_in_sequence
       label: Enrol in Sequence
       permission: write
@@ -122,6 +125,7 @@
         effect: transactional_action
         completion: "The lead has an enrolment in the sequence, Active, its first step due after the sequence's first wait; what its steps send goes later by the platform's message path, which keeps consent and opt-out"
         returns: {type: object, properties: {entity: {type: string}, id: {type: string, format: uuid, "x-ferrum-link": SequenceEnrolment}, number: {type: [string, "null"]}}}
+        agent: {money: false, destructive: false, decides: false}
     - name: assign_by_rules
       label: Assign by Rules
       permission: write
@@ -131,6 +135,7 @@
         effect: transactional_action
         completion: "The lead is owned by the person the first assignment rule that takes it gives, and says which rule; with no rule that takes it, nothing changes"
         returns: {type: object, properties: {assigned_to: {type: [string, "null"]}, assignment_rule: {type: [string, "null"]}}}
+        agent: {money: false, destructive: false, decides: false}
     # Told by Campaigns through crm.lead.record_engagement (nobody clicks it).
     - name: record_engagement
       label: Record Marketing Engagement
@@ -144,6 +149,7 @@
         effect: transactional_action
         completion: "The engagement is kept on the lead and its score is worked out again, committed with this receipt; the lead's Last Touched and Last Contacted do not move"
         returns: {type: object, properties: {score: {type: integer}}}
+        agent: {money: false, destructive: false, decides: false}
     - name: enrich
       label: Fill In Company Details
       permission: write
@@ -153,6 +159,7 @@
         effect: transactional_action
         completion: "A look-up of the organization's domain is queued. When its job ends, the record's empty company fields hold what the provider answered and passed CRM's checks; fields that had a value are as they were"
         returns: {type: object, properties: {job: {type: string, format: uuid}, domain: {type: string}}}
+        agent: {money: false, destructive: false, decides: false}
   list: {columns: [number, lead_name, organization_name, status, assigned_to, score, next_follow_up], sort: created_at desc}
 
 - name: OpportunityItem
@@ -195,6 +202,7 @@
   label: Opportunity
   label_plural: Opportunities
   kind: document
+  agent: {money: false, decides: [splits], sends: false}
   module: crm
   title_field: title
   company_scoped: true
@@ -261,8 +269,8 @@
     - {label: Source, collapsible: true, fields: [source, campaign, territory]}
     - {label: Notes, collapsible: true, fields: [notes]}
   actions:
-    - {name: make_quotation, label: Create Quotation, permission: read, condition: "doc.status == 'Open'", contract: {effect: transactional_action, completion: "A draft quotation for the deal's party exists with the deal's lines, priced from its price list", returns: {type: object, properties: {entity: {type: string}, id: {type: string, format: uuid, "x-ferrum-link": Quotation}, number: {type: [string, "null"]}}}}}
-    - {name: mark_won, label: Mark as Won, permission: write, condition: "doc.status == 'Open'", contract: {effect: transactional_action, compensate_with: reopen, completion: "The deal is Won, closed today, at its Won stage, with its probability at 100", returns: {type: object, properties: {status: {type: string}, sales_stage: {type: [string, "null"]}}}}}
+    - {name: make_quotation, label: Create Quotation, permission: read, condition: "doc.status == 'Open'", contract: {effect: transactional_action, completion: "A draft quotation for the deal's party exists with the deal's lines, priced from its price list", returns: {type: object, properties: {entity: {type: string}, id: {type: string, format: uuid, "x-ferrum-link": Quotation}, number: {type: [string, "null"]}}}, agent: {money: false, destructive: false, decides: false}}}
+    - {name: mark_won, label: Mark as Won, permission: write, condition: "doc.status == 'Open'", contract: {effect: transactional_action, compensate_with: reopen, completion: "The deal is Won, closed today, at its Won stage, with its probability at 100", returns: {type: object, properties: {status: {type: string}, sales_stage: {type: [string, "null"]}}}, agent: {money: false, destructive: false, decides: true}}}
     - name: mark_lost
       label: Mark as Lost
       permission: write
@@ -275,6 +283,7 @@
         compensate_with: reopen
         completion: "The deal is Lost, closed today, with the reason and detail given"
         returns: {type: object, properties: {status: {type: string}, sales_stage: {type: [string, "null"]}}}
+        agent: {money: false, destructive: false, decides: false}
     - name: reopen
       label: Reopen
       permission: write
@@ -284,12 +293,14 @@
         effect: transactional_action
         completion: "The deal is Open again, at the stage it last held, with no close date or lost reason"
         returns: {type: object, properties: {status: {type: string}, sales_stage: {type: [string, "null"]}}}
+        agent: {money: false, destructive: false, decides: true}
   list: {columns: [number, title, party_name, sales_stage, amount, expected_close_date, status], sort: expected_close_date asc}
 
 - name: Activity
   label: Activity
   label_plural: Activities
   kind: document
+  agent: {money: false, decides: false, sends: false}
   module: crm
   title_field: subject
   owner_fields: [assigned_to]
@@ -328,4 +339,5 @@
         effect: transactional_action
         completion: "The activity is Done with the outcome, duration and reason given, and the next follow-up date is on its deal, else its lead, in the same step"
         returns: {type: object, properties: {status: {type: string}, completed_at: {type: [string, "null"]}}}
+        agent: {money: false, destructive: false, decides: false}
   list: {columns: [subject, activity_type, status, due_at, assigned_to], sort: due_at asc}

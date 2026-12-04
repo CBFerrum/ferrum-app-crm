@@ -7,6 +7,7 @@
 - name: LeadAssignmentRule
   label: Lead Assignment Rule
   kind: master
+  agent: {money: false, decides: false, sends: false}
   module: crm
   title_field: rule_name
   description: "Gives a lead that arrives by itself (from a form, a mail, an integration), or one entered or imported with no owner where the rule says so, to one of its people. Rules are tried in order; the first that matches and has an active person wins."
@@ -34,6 +35,7 @@
 - name: CrmSettings
   label: CRM Settings
   kind: settings
+  agent: {money: false, decides: true, sends: false}
   module: crm
   description: "When CRM reminds people of their work (zero switches a reminder off; each person can also switch each kind off in their notification settings), and what a lead's recent activity adds to its score."
   fields:
