@@ -31,7 +31,9 @@ function NotFound() {
 /** The records frame asks the server who is signed in, which it cannot without a connection: then the page opens bare, and the
  *  pages that need the server say so themselves (Today opens from what this device kept: offline.ts). */
 function Gate() {
-  return unreachable(useMetaIndex().error) ? (
+  const meta = useMetaIndex();
+  // A device that knows it is offline does not wait for the server's answer to say so.
+  return unreachable(meta.error) || (typeof navigator !== "undefined" && navigator.onLine === false) ? (
     <main id="main" tabIndex={-1}>
       <Outlet />
     </main>

@@ -81,6 +81,9 @@ export function Today() {
     queryKey: ["crm", "today", email],
     enabled: !!email,
     queryFn: async () => {
+      // A device that knows it is offline shows what it kept at once, not after the client's retries (seconds) have failed.
+      const kept = typeof navigator !== "undefined" && navigator.onLine === false ? readToday() : null;
+      if (kept) return { tasks: kept.tasks as Task[], deals: kept.deals as FollowUp[], leads: kept.leads as FollowUp[], offlineAt: kept.at };
       try {
         const [tasks, deals, leads] = await Promise.all([
           rows<Task>("Activity", { filters: JSON.stringify({ status: "Open", assigned_to: email }), fields: "subject,activity_type,due_at,opportunity,lead", sort: "due_at asc", limit: 200, titles: true }),

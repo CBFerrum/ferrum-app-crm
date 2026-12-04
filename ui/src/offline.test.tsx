@@ -30,6 +30,7 @@ afterEach(() => {
   delete (globalThis as { __FERRUM_BOOTSTRAP__?: unknown }).__FERRUM_BOOTSTRAP__;
   resetBootstrap();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 /** Steps in memory, as the kit's own tests keep them. */
@@ -106,7 +107,8 @@ describe("a salesperson's day without a connection", () => {
     expect(keepToday(kept)).toBe(true);
     expect(readToday()?.tasks.map((t) => t.id)).toEqual(["a1", "a2"]);
     expect(readToday()?.tasks.map((t) => t.id)).not.toContain("a3");
-    // No connection at all: every read fails as the browser fails it.
+    // No connection at all: the device knows it, and every read fails as the browser fails it.
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
     setFrameMode("app", CRM_PACKAGES);
     const host = document.createElement("div");
