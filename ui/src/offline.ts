@@ -165,12 +165,40 @@ export interface Flushed {
   stopped: boolean;
 }
 
+/** A create the server refused with 409 because the activity is there already: an earlier try whose answer was lost, after the server's
+ *  receipt of the key had expired, so the same ref came again. The server's body is `{"error": "conflict", "message": "another Activity
+ *  already has this Client Ref"}` (a unique key's refusal, `Error::Conflict`): no pointer and no field name for the kit's own rule to
+ *  find, and its words follow the workspace's language. The only unique key an Activity has is its ref, so a 409 for a create that
+ *  carried one says that; a key used for another request (`Idempotency-Key`) is a different 409 and stays refused. */
+export function alreadyMade(r: Refused): boolean {
+  const body = r.step.request.body as Record<string, unknown> | null;
+  return r.status === 409 && r.step.request.path === "/api/v1/Activity" && typeof body?.client_ref === "string" && !/Idempotency-Key/i.test(r.reason);
+}
+
+/** Sends what waits; an activity the server already has counts as sent (and its group goes on at once). */
+async function sendAll(b: ReturnType<typeof box>): Promise<Flushed> {
+  const out: Flushed = { sent: [], refused: [], stopped: false };
+  for (let round = 0; round < 3; round++) {
+    const r = await b.send();
+    out.sent.push(...r.sent);
+    out.stopped = r.stopped || r.outdated;
+    let again = false;
+    for (const x of r.refused) {
+      if (alreadyMade(x) && (await b.discard(x.step.key))) {
+        out.sent.push(x.step);
+        again = true;
+      } else out.refused.push(x);
+    }
+    if (!again || out.stopped) break;
+  }
+  return out;
+}
+
 /** Sends what waits; then the ticks of activities that were made in that run, which could not be ticked before they had an id. */
 export async function flush(deps?: Deps, lookup: (ref: string) => Promise<string | null> = idOf, store = storage()): Promise<Flushed> {
   const b = box(deps);
-  const first = await b.send();
-  const out: Flushed = { sent: [...first.sent], refused: [...first.refused], stopped: first.stopped };
-  if (first.stopped || first.outdated) return out;
+  const out = await sendAll(b);
+  if (out.stopped) return out;
   const open = new Set((await b.list()).concat((await b.refused()).map((r) => r.step)).map((s) => s.key));
   const left: Waiting[] = [];
   let held = 0;
@@ -185,7 +213,7 @@ export async function flush(deps?: Deps, lookup: (ref: string) => Promise<string
   }
   setWaiting(left, store);
   if (held) {
-    const next = await b.send();
+    const next = await sendAll(b);
     out.sent.push(...next.sent);
     out.refused.push(...next.refused);
     out.stopped = next.stopped;

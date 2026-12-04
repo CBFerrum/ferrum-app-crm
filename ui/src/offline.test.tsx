@@ -10,7 +10,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, resetBootstrap, type Bootstrap, type OutboxStore, type Refused, type RequestOptions, type Step } from "@ferrum/client";
 import { setFrameMode } from "@ferrum/records/frame";
-import { discardRefused, flush, holdComplete, keepToday, pending, readToday } from "./offline";
+import { discardRefused, flush, holdComplete, holdCreate, keepToday, pending, readToday } from "./offline";
 import { CRM_PACKAGES, routes } from "./routes";
 
 const LEASE = { allowed: true, until: "2099-01-01T00:00:00Z", hours: 72, key: "k1", person: "p1" };
@@ -90,6 +90,46 @@ describe("a salesperson's day without a connection", () => {
     expect(await discardRefused("crm:complete:a1", deps)).toBe(true);
     now = await pending(deps);
     expect([now.steps, now.refused]).toEqual([[], []]);
+  });
+
+  it("a_create_the_server_already_has_counts_as_sent_once", async () => {
+    install(LEASE);
+    const store = memory();
+    const calls: string[] = [];
+    // What the server really answers for a unique key: 409, {"error": "conflict", "message": ...}, no pointer and no field (server/src/error.rs).
+    const request = async <T,>(path: string, init: RequestOptions = {}): Promise<T> => {
+      if (path === "/api/shell/version") return { app: "crm", version: "1.0.0", release: "r1" } as T;
+      calls.push(`${init.method} ${path}`);
+      throw new ApiError(409, "conflict", "another Activity already has this Client Ref");
+    };
+    const deps = { store, request };
+    expect(await holdCreate({ activity_type: "Task", subject: "Ring Acme" }, "Task: Ring Acme", deps)).toMatch(/^[0-9a-f-]{36}$/);
+    const first = await flush(deps, async () => null, localStorage);
+    expect(first.sent).toHaveLength(1);
+    expect(first.refused).toEqual([]);
+    const now = await pending(deps);
+    expect([now.steps, now.refused]).toEqual([[], []]);
+    // Once: nothing goes again.
+    await flush(deps, async () => null, localStorage);
+    expect(calls).toEqual(["POST /api/v1/Activity"]);
+  });
+
+  it("a_conflict_that_is_not_about_the_ref_is_not_swallowed", async () => {
+    install(LEASE);
+    const store = memory();
+    const request = async <T,>(path: string): Promise<T> => {
+      if (path === "/api/shell/version") return { app: "crm", version: "1.0.0", release: "r1" } as T;
+      // A tick the server refuses as in conflict, and a create whose key was used for another request.
+      if (path.endsWith("/complete")) throw new ApiError(409, "conflict", "this record was changed by someone else after you opened it; reload and try again");
+      throw new ApiError(409, "conflict", "this Idempotency-Key was already used for a different request");
+    };
+    const deps = { store, request };
+    await holdComplete({ id: "a1" }, "Done: Ring Acme", deps);
+    await holdCreate({ activity_type: "Task", subject: "Send" }, "Task: Send", deps);
+    const r = await flush(deps, async () => null, localStorage);
+    expect(r.sent).toEqual([]);
+    expect(r.refused.map((x) => x.status)).toEqual([409, 409]);
+    expect((await pending(deps)).refused).toHaveLength(2);
   });
 
   it("nothing_is_kept_when_the_lease_forbids", () => {
