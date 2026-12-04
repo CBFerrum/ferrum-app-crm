@@ -1,0 +1,33 @@
+package: crm_sign
+version: 0.1.0
+label: CRM and Sign
+description: A quotation goes for signature through Sign, to the person it is addressed to; once they have signed, the quotation is Accepted and keeps the sealed PDF.
+depends: [crm, sign]
+# Sign's operation for a request about a record (the record's own create: the quotation's PDF, its address, `send_on_create`),
+# at the package versions that take `source_sha256` and `send_on_create`.
+uses:
+  - {capability: sign.sign_request.create, version: ">=0.3.4, <1"}
+
+overlays:
+  - entity: Quotation
+    ops:
+      - {op: add_field, column: true, after: answer_detail, field: {name: sign_request, type: link, to: SignRequest, label: Signature Request, read_only: true, no_copy: true}}
+      - {op: add_field, column: true, after: sign_request, field: {name: signature_status, type: select, options: [Out for Signature, Signed, Declined, Expired, Voided, Failed], label: Signature, read_only: true, no_copy: true, in_filter: true}}
+      - {op: add_field, column: true, after: signature_status, field: {name: signature_note, type: text, label: Signature Note, read_only: true, no_copy: true, description: "Why a request ended without a signature, as Sign said"}}
+      - {op: add_field, column: true, after: signature_note, field: {name: signed_document, type: attach, label: Signed Quotation, read_only: true, no_copy: true, description: "The quotation's PDF as sealed by Sign, with its certificate; a copy of the quotation's own"}}
+      - op: add_action
+        action:
+          name: send_for_signature
+          label: Send for Signature
+          docstatus: [1]
+          permission: submit
+          condition: "(doc.status == 'Open' || doc.status == 'Sent' || doc.status == 'Viewed') && (doc.signature_status == null || doc.signature_status == 'Declined' || doc.signature_status == 'Expired' || doc.signature_status == 'Voided' || doc.signature_status == 'Failed')"
+          confirm: "Send this quotation to the customer to sign? They are asked for a code sent to their e-mail address first."
+          params:
+            - {name: to, type: email, label: Send To, description: "Empty: the quotation's contact, else its lead's, prospect's or customer's address"}
+          contract:
+            effect: external_effect
+            unknown_outcome: manual
+            completion: "A signature request for the quotation's PDF exists in Sign and is sent to the address given or the quotation's own (within the minute), once per revision and request: a repeat of the call answers repeated. When the customer has signed, the quotation is Accepted and keeps the sealed PDF; declined, expired or voided, the quotation says why and may be sent again"
+            returns: {type: object, properties: {sign_request: {type: string, format: uuid, "x-ferrum-link": SignRequest}, signature_status: {type: string}}}
+            agent: {money: false, destructive: false, decides: false}

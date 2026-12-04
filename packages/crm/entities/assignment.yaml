@@ -7,6 +7,7 @@
 - name: LeadAssignmentRule
   label: Lead Assignment Rule
   kind: master
+  agent: {money: false, decides: false, sends: false}
   module: crm
   title_field: rule_name
   description: "Gives a lead that arrives by itself (from a form, a mail, an integration), or one entered or imported with no owner where the rule says so, to one of its people. Rules are tried in order; the first that matches and has an active person wins."
@@ -34,6 +35,7 @@
 - name: CrmSettings
   label: CRM Settings
   kind: settings
+  agent: {money: false, decides: true, sends: false}
   module: crm
   description: "When CRM reminds people of their work (zero switches a reminder off; each person can also switch each kind off in their notification settings), and what a lead's recent activity adds to its score."
   fields:
@@ -45,6 +47,10 @@
     - {name: activity_points, type: int, default: 10, min: 0, max: 1000, label: Points for a Recent Activity,
        description: "What a done call, meeting or email adds to its lead's score the day it happens; zero leaves activities out of scores"}
     - {name: activity_half_life_days, type: int, default: 14, min: 1, max: 3650, label: Activity Points Halve Every (Days)}
+    - {name: engagement_open_points, type: int, default: 1, min: 0, max: 1000, label: Points for an Opened Marketing Email,
+       description: "What a marketing email the lead opened adds to its score the day it happens; zero leaves opens out. It halves as an activity's points do"}
+    - {name: engagement_click_points, type: int, default: 3, min: 0, max: 1000, label: Points for a Clicked Link,
+       description: "What a link in a marketing email the lead clicked adds to its score the day it happens; zero leaves clicks out"}
     - {name: quote_link_shows, type: select, options: [Lines and Totals, Totals Only, Neither], default: Lines and Totals, label: Customer's Page Shows,
        description: "What the page a quotation's link opens shows the customer besides the answer: the lines and the totals, the totals only, or neither (the document mailed with it has them all)"}
     - {name: quote_link_code, type: check, default: false, label: Ask a One-Time Code Before an Answer,
@@ -57,9 +63,14 @@
        description: "Mail received from an address CRM does not know (and that is not a person of the workspace or an automatic sender) makes a lead, from the sender's name and address"}
     - {name: forecast_period, type: select, options: [Month, Quarter, Year], default: Month, label: Forecast Period, description: "The period of the snapshots CRM takes of each owner's forecast"}
     - {name: forecast_snapshot_days, type: int, default: 7, min: 0, max: 365, label: Forecast Snapshot Every (Days), description: "Zero takes none"}
+    - {name: company_lookup, type: check, default: false, label: Look Up Company Details by Domain,
+       description: "Offers Fill In Company Details on leads and prospects. Needs the connection Company details by domain set up and turned on; only the organization's domain is sent to it"}
+    - {name: public_mail_domains, type: text, default: "gmail.com\ngooglemail.com\noutlook.com\nhotmail.com\nlive.com\nyahoo.com\nicloud.com\nproton.me\nprotonmail.com\naol.com\ngmx.com\nmail.com\nzoho.com\nyandex.com",
+       label: Public Mail Services, description: "One domain a line. A lead's address at one of these says nothing about a company, so it is never looked up"}
   form:
     - {label: Reminders, fields: [overdue_activity_hours, untouched_lead_hours, quiet_deal_days, no_next_step_days]}
-    - {label: Lead Scoring, fields: [activity_points, activity_half_life_days]}
+    - {label: Lead Scoring, fields: [activity_points, activity_half_life_days, engagement_open_points, engagement_click_points]}
     - {label: Quotations, fields: [quote_link_shows, quote_link_code, order_on_accept]}
     - {label: Mail and Calendar, fields: [file_communications, unknown_sender_lead]}
     - {label: Forecast, fields: [forecast_period, forecast_snapshot_days]}
+    - {label: Company Details, fields: [company_lookup, public_mail_domains]}

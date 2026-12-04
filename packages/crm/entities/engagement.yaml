@@ -1,0 +1,13 @@
+- name: LeadEngagement
+  label: Lead Engagement
+  kind: master
+  agent: {money: false, decides: false, sends: false}
+  module: crm
+  title_field: kind
+  description: "A marketing email a lead opened, or a link in it they clicked, as Campaigns tells CRM (Record Marketing Engagement on the lead). It adds to the lead's score and halves as it ages, as a done call does; unlike a call or a meeting it is not contact by a person, so it never moves Last Touched."
+  fields:
+    - {name: lead, type: link, to: Lead, required: true, in_list: true, in_filter: true, index: true}
+    - {name: kind, type: select, options: [Email Opened, Email Clicked], required: true, in_list: true, in_filter: true}
+    - {name: source, type: data, max_length: 140, in_list: true, description: "The campaign's or journey's name"}
+    - {name: occurred_at, type: datetime, required: true, in_list: true, in_filter: true, label: Happened At}
+  list: {columns: [lead, kind, source, occurred_at], sort: occurred_at desc}

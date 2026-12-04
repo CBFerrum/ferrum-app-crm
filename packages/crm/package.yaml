@@ -1,5 +1,5 @@
 package: crm
-version: 0.12.0
+version: 0.13.2
 label: CRM
 description: Leads, opportunities and the sales pipeline, prospects, contacts and addresses, campaigns, activities and quotations.
 # Contacts, customers and items are shared with other apps; ERP's sales orders and taxes come with
@@ -30,6 +30,11 @@ overlays:
             - {name: prospect, type: link, to: Prospect, label: New Prospect}
             - {name: title, type: data, label: Title or Role There}
             - {name: on, type: date, label: Since, description: "Today when empty: the day they left their company and started at the new one"}
+          contract:
+            effect: transactional_action
+            completion: "The contact's main company link ends on the day, one to the new company starts with their title there, and their customer or prospect and designation follow"
+            returns: {type: object, properties: {message: {type: string}, link: {type: [string, "null"]}}}
+            agent: {money: false, destructive: false, decides: false}
   - entity: Contact
     ops:
       - op: add_action
@@ -40,6 +45,11 @@ overlays:
           condition: "!doc.unsubscribed"
           params:
             - {name: sequence, type: link, to: Sequence, required: true, label: Sequence}
+          contract:
+            effect: transactional_action
+            completion: "The contact has an enrolment in the sequence, Active, its first step due after the sequence's first wait; what its steps send goes later by the platform's message path, which keeps consent and opt-out"
+            returns: {type: object, properties: {entity: {type: string}, id: {type: string, format: uuid, "x-ferrum-link": SequenceEnrolment}, number: {type: [string, "null"]}}}
+            agent: {money: false, destructive: false, decides: false}
   # A new contact is made from the top of the form: a name, then its emails and phones (the first row of each is
   # the primary one unless another is ticked, and the primary email and phone are filled from them). Primary Email
   # and Primary Phone are not on the form: they are read-only, and showed "-" where a person looked for an input.
@@ -127,6 +137,7 @@ roles:
   - name: Sales Manager
     description: The whole team's CRM records, pipeline and quotations.
     permissions:
+      - {entity: LeadEngagement, read: true}
       - {entity: Lead, read: true, write: true, create: true, delete: true, export: true, import: true}
       - {entity: Opportunity, read: true, write: true, create: true, delete: true, export: true, import: true}
       - {entity: Activity, read: true, write: true, create: true, delete: true, export: true}
@@ -214,6 +225,9 @@ roles:
       - {entity: RecordType, read: true}
 
 # What a personal-data request exports and erases for a person (their email).
+# The tables this package's SQL makes (packages/crm/sql): what a mail filed on a person, and what a sequence sent, record; none holds money.
+plain_tables: [crm_filed, crm_filed_mail, crm_sequence_mail]
+
 personal_data:
   # A person's do-not-call and unsubscribe stay, so that they are not called or mailed again; when
   # and how they were given or withdrawn go.
@@ -229,6 +243,8 @@ personal_data:
   - {entity: Activity, match: lead, erase: [subject, details, call_reason]}
   - {entity: Activity, match: contact, erase: [subject, details, call_reason]}
   # What a customer typed on their quotation's link (their name and reason), and a sequence's record of the person.
+  # What a lead opened or clicked in marketing mail (the campaign's name goes; the moment stays as a count).
+  - {entity: LeadEngagement, match: lead, erase: [source]}
   - {entity: Quotation, match: lead, erase: [answer_name, answer_detail]}
   - {entity: Quotation, match: contact, erase: [answer_name, answer_detail]}
   - {entity: SequenceEnrolment, match: lead, erase: [title, log]}
@@ -364,94 +380,131 @@ handover:
   - {entity: Prospect, field: assigned_to}
   # A customer's account owner moves too: src/accounts.rs `Departures` (a package cannot declare a
   # field it adds to another's entity here).
-# Connections to a person's or a team's mail and calendar at an outside provider that speaks a described HTTP API
-# (CR-2). Both arrive turned off, with placeholder addresses and no scopes: a workspace fills in its provider's
-# addresses, scopes and client, the provider's own names for the fields below, and gives the secrets
-# (docs/connections.md says what is what). They carry no provider's name, address or scope. A message is mapped from
-# its headers only (never a body, never a file) onto Mail's Communication, which is where CRM's filing
-# (src/filing.rs) already looks: a mail is filed on its person by exact address. Events are listed by an operation
-# but not pulled: mapped onto Mail's CalendarEvent they would invite every outside guest again (docs/connections.md).
-# The neutral names read here (`id`, `from.address`, `to[].address`, `received_at`...) are what a provider's own shape
-# is edited or mapped to. Needs Mail installed (the mapping names its entity).
+# One connection: company details by domain (crm-6). A person's own mailbox and calendar are connected by sign-in in Mail,
+# which stores their mail as Communications that CRM's filing (src/filing.rs) files on people by exact address (S2-R1).
 connections:
-  - name: crm_shared_mailbox
-    label: Shared mailbox and calendar (a provider's HTTP API)
+  - name: crm_company_data
+    label: Company details by domain (a provider's HTTP API)
     description:
       base: https://provider.invalid/api
-      auth:
-        type: oauth
-        owner: workspace
-        provider:
-          authorize_url: https://provider.invalid/oauth/authorize
-          token_url: https://provider.invalid/oauth/token
-          scopes: []
-          client_id: set-by-the-workspace
-          client_secret: client_secret
-          client_auth: body
-      timeout_ms: 20000
+      auth: {type: bearer, secret: api_key}
+      apps: [crm]
+      timeout_ms: 15000
+      max_bytes: 262144
       operations:
-        list_messages:
-          label: Headers of the newest messages
+        lookup_company:
+          label: A company's details by its domain
           method: GET
-          path: /messages
-          query: {folder: inbox, fields: "id,message_id,in_reply_to,subject,from,to,cc,received_at", page_size: "100", page_token: "{{ inputs.cursor }}"}
-          inputs: [cursor]
-        list_events:
-          label: Events of the calendar
-          method: GET
-          path: /events
-          query: {fields: "id,title,start,end,status,organizer,attendees", page_size: "100", page_token: "{{ inputs.cursor }}"}
-          inputs: [cursor]
-      pulls:
-        - name: messages
-          operation: list_messages
-          every_minutes: 15
-          items_at: /messages
-          cursor: token
-          next_at: /next_page_token
-          cursor_input: cursor
-          max_pages: 5
-          map:
-            entity: Communication
-            by: {message_id: "has(item.message_id) ? item.message_id : item.id"}
-            create:
-              channel: "'Email'"
-              direction: "'Received'"
-              status: "'Received'"
-              seen: "true"
-              sender: "has(item.from) ? item.from.address : null"
-              sender_name: "has(item.from) && has(item.from.name) ? item.from.name : null"
-              recipients: "has(item.to) ? item.to.map(a, a.address).join(', ') : null"
-              cc: "has(item.cc) ? item.cc.map(a, a.address).join(', ') : null"
-              subject: "has(item.subject) ? item.subject : null"
-              communication_date: "has(item.received_at) ? item.received_at : null"
-              in_reply_to: "has(item.in_reply_to) ? item.in_reply_to : null"
-  - name: crm_personal_mailbox
-    label: A person's own mailbox and calendar (a provider's HTTP API)
-    description:
-      base: https://provider.invalid/api
-      auth:
-        type: oauth
-        owner: person
-        provider:
-          authorize_url: https://provider.invalid/oauth/authorize
-          token_url: https://provider.invalid/oauth/token
-          scopes: []
-          client_id: set-by-the-workspace
-          client_secret: client_secret
-          client_auth: body
-      roles: [Sales User, Sales Manager]
-      timeout_ms: 20000
-      operations:
-        list_messages:
-          label: Headers of the newest messages
-          method: GET
-          path: /messages
-          query: {folder: inbox, fields: "id,message_id,in_reply_to,subject,from,to,cc,received_at", page_size: "100", page_token: "{{ inputs.cursor }}"}
-          inputs: [cursor]
-        list_events:
-          label: Events of the calendar
-          method: GET
-          path: /events
-          query: {fields: "id,title,start,end,status,organizer,attendees", page_size: "100", page_token: "{{ inputs.cursor }}"}
-          inputs: [cursor]
+          path: /companies
+          query: {domain: "{{ inputs.domain }}"}
+          inputs: [domain]
+          result: {name: /name, industry: /industry, employees: /employees, annual_revenue: /annual_revenue, website: /website}
+
+# The sales dashboard (S8-A-CRM): its items arrive when Studio is installed. Every figure is read with the viewer's own rights: a
+# sales user sees what they own, a manager the team's, and a widget over a field the viewer may not read is left out.
+studio:
+  - entity: NumberCard
+    name: CRM open pipeline
+    record:
+      module: crm
+      format: currency
+      description: The value of the deals still open, in the company's currency
+      spec: {entity: Opportunity, filters: [[status, "=", Open]], measures: [{fn: sum, field: base_amount}]}
+      sharing: roles
+      roles: [{role: Sales Manager}, {role: Sales User}, {role: CRM Viewer}]
+  - entity: NumberCard
+    name: CRM open deals
+    record:
+      module: crm
+      format: int
+      spec: {entity: Opportunity, filters: [[status, "=", Open]], measures: [{fn: count}]}
+      sharing: roles
+      roles: [{role: Sales Manager}, {role: Sales User}, {role: CRM Viewer}]
+  - entity: NumberCard
+    name: CRM won this quarter
+    record:
+      module: crm
+      format: currency
+      description: The value of the deals won this quarter, against the quarter before
+      spec: {entity: Opportunity, filters: [[status, "=", Won]], measures: [{fn: sum, field: base_amount}],
+             date_range: {field: closed_on, from: start_of_quarter, to: end_of_quarter}, compare: previous_period}
+      sparkline: week
+      sharing: roles
+      roles: [{role: Sales Manager}, {role: Sales User}, {role: CRM Viewer}]
+  - entity: NumberCard
+    name: CRM activities this week
+    record:
+      module: crm
+      format: int
+      description: Calls, meetings, emails and tasks still open and due this week
+      spec: {entity: Activity, filters: [[status, "=", Open]], measures: [{fn: count}],
+             date_range: {field: due_at, from: start_of_week, to: end_of_week}}
+      sharing: roles
+      roles: [{role: Sales Manager}, {role: Sales User}, {role: CRM Viewer}]
+  - entity: DashboardChart
+    name: CRM pipeline by stage
+    record:
+      module: crm
+      chart_type: funnel
+      source: query
+      spec: {entity: Opportunity, filters: [[status, "=", Open]], group_by: [{field: sales_stage}], measures: [{fn: sum, field: base_amount}]}
+      sharing: roles
+      roles: [{role: Sales Manager}, {role: Sales User}, {role: CRM Viewer}]
+  - entity: DashboardChart
+    name: CRM won by month
+    record:
+      module: crm
+      chart_type: bar
+      source: query
+      spec: {entity: Opportunity, filters: [[status, "=", Won]], group_by: [{field: closed_on, bucket: month}], measures: [{fn: sum, field: base_amount}],
+             date_range: {field: closed_on, from: start_of_month-11m, to: end_of_month}}
+      sharing: roles
+      roles: [{role: Sales Manager}, {role: Sales User}, {role: CRM Viewer}]
+  - entity: DashboardChart
+    name: CRM lost reasons
+    record:
+      module: crm
+      chart_type: donut
+      source: query
+      spec: {entity: Opportunity, filters: [[status, "=", Lost]], group_by: [{field: lost_reason}], measures: [{fn: count}]}
+      sharing: roles
+      roles: [{role: Sales Manager}, {role: Sales User}, {role: CRM Viewer}]
+  - entity: DashboardChart
+    name: CRM deals by stage and owner
+    record:
+      module: crm
+      chart_type: matrix
+      x_field: sales_stage
+      group_field: assigned_to
+      source: query
+      spec: {entity: Opportunity, filters: [[status, "=", Open]], group_by: [{field: sales_stage}, {field: assigned_to}], measures: [{fn: count}]}
+      sharing: roles
+      roles: [{role: Sales Manager}, {role: Sales User}, {role: CRM Viewer}]
+  - entity: DashboardChart
+    name: CRM top open deals
+    record:
+      module: crm
+      chart_type: table
+      source: query
+      spec: {entity: Opportunity, filters: [[status, "=", Open]], group_by: [{field: title}, {field: party_name}], measures: [{fn: sum, field: base_amount}],
+             sort: [{by: "sum(base_amount)", dir: desc}], limit: 10}
+      sharing: roles
+      roles: [{role: Sales Manager}, {role: Sales User}, {role: CRM Viewer}]
+  - entity: Dashboard
+    name: CRM sales
+    record:
+      module: crm
+      refresh_interval: 300
+      filters: [{name: sales_team, type: link, to: SalesTeam}]
+      layout:
+        - {i: pipeline, x: 0, y: 0, w: 3, h: 2, type: card, card: CRM open pipeline}
+        - {i: open_deals, x: 3, y: 0, w: 3, h: 2, type: card, card: CRM open deals}
+        - {i: won, x: 6, y: 0, w: 3, h: 2, type: card, card: CRM won this quarter}
+        - {i: activities, x: 9, y: 0, w: 3, h: 2, type: card, card: CRM activities this week}
+        - {i: stages, x: 0, y: 2, w: 6, h: 4, type: chart, chart: CRM pipeline by stage}
+        - {i: won_by_month, x: 6, y: 2, w: 6, h: 4, type: chart, chart: CRM won by month}
+        - {i: lost, x: 0, y: 6, w: 4, h: 4, type: chart, chart: CRM lost reasons}
+        - {i: matrix, x: 4, y: 6, w: 8, h: 4, type: chart, chart: CRM deals by stage and owner}
+        - {i: top, x: 0, y: 10, w: 12, h: 4, type: chart, chart: CRM top open deals}
+      sharing: roles
+      roles: [{role: Sales Manager}, {role: Sales User}, {role: CRM Viewer}]

@@ -649,5 +649,12 @@
   "Your activities that are overdue": "أنشطتك المتأخرة",
   "Your deals with no next step": "صفقاتك التي لا خطوة تالية لها",
   "Your deals with nothing done lately": "صفقاتك التي لم يُنجز عليها شيء مؤخرًا",
-  "Your new leads nobody has touched": "عملاؤك المحتملون الجدد الذين لم يتعامل معهم أحد"
+  "Your new leads nobody has touched": "عملاؤك المحتملون الجدد الذين لم يتعامل معهم أحد",
+  "Fill In Company Details": "ملء تفاصيل الشركة",
+  "Look this organization up by its domain and fill in what is empty? Only the domain is sent.": "البحث عن هذه المؤسسة بنطاقها وملء ما هو فارغ؟ يُرسل النطاق فقط.",
+  "Company Details": "تفاصيل الشركة",
+  "Look Up Company Details by Domain": "البحث عن تفاصيل الشركة بالنطاق",
+  "Offers Fill In Company Details on leads and prospects. Needs the connection Company details by domain set up and turned on; only the organization's domain is sent to it": "يتيح «ملء تفاصيل الشركة» على العملاء المحتملين والجهات المستهدفة. يحتاج اتصال «تفاصيل الشركة بالنطاق» مُعدًّا ومُفعّلًا؛ يُرسل إليه نطاق المؤسسة فقط",
+  "Public Mail Services": "خدمات البريد العامة",
+  "One domain a line. A lead's address at one of these says nothing about a company, so it is never looked up": "نطاق واحد في كل سطر. عنوان العميل المحتمل عند أحدها لا يدل على شركة، فلا يُبحث عنه أبدًا"
 }

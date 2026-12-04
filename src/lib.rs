@@ -11,12 +11,15 @@ mod activity;
 mod assign;
 mod commission;
 mod consent;
+mod enrich;
 mod filing;
 mod forecast;
+mod keys;
 mod lead;
 mod opportunity;
 mod pipeline;
 mod quotation;
+mod quote_sign;
 mod record_type;
 mod remind;
 mod reports;
@@ -34,7 +37,12 @@ use uuid::Uuid;
 
 /// Registers this app's document hooks. The connector's `SalesOrder` and `SalesInvoice` hooks run
 /// only where `crm_erp` is installed, after the selling hooks.
+///
+/// Call it inside the platform's registration of the app, `hooks.app("crm", …)`: it takes its own handle there, which
+/// calls Mail's operation for a sequence's mail (`keys.rs`).
 pub fn register(hooks: &mut HookRegistry) {
+    let site: Arc<dyn ferrum_kernel::Site> = Arc::new(remind::CrmSite);
+    keys::remember(&site, hooks.vault());
     hooks
         .register("Lead", Arc::new(lead::LeadHook))
         .register("Opportunity", Arc::new(opportunity::OpportunityHook))
@@ -58,12 +66,17 @@ pub fn register(hooks: &mut HookRegistry) {
     hooks.scoped(&["crm".to_string()], |h| {
         h.register("Contact", Arc::new(accounts::ContactHook));
     });
-    hooks.add_site("crm", Arc::new(remind::CrmSite));
+    hooks.add_job_handler(Arc::new(enrich::Enrich));
+    hooks.add_site("crm", site);
     hooks.add_personal_held(Arc::new(consent::ConsentHeld));
     hooks.add_event_sink(Arc::new(accounts::Departures));
     // Mail's communications, hosted-mailbox messages and calendar events, filed on the people they are with (filing.rs).
     hooks.add_event_sink(Arc::new(filing::Filing));
     hooks.add_personal_held(Arc::new(filing::FiledMailHeld));
+    // A quotation sent for signature hears what Sign says of its request, only where the package with Sign is installed.
+    hooks.scoped(&[quote_sign::PACKAGE.to_string()], |h| {
+        h.add_event_sink(Arc::new(quote_sign::SignEvents));
+    });
     hooks.scoped(&[CONNECTOR_PACKAGE.to_string()], |h| {
         h.register("SalesOrder", Arc::new(quotation::SalesOrderHook)).register("SalesInvoice", Arc::new(quotation::SalesInvoiceHook));
     });
@@ -233,6 +246,14 @@ pub const MANIFEST: &str = include_str!("../app.yaml");
 /// `crm_erp`, its code this crate's. It ships with CRM.
 pub const CONNECTOR_MANIFEST: &str = include_str!("../connectors/erp/app.yaml");
 
+/// The manifest of the connector app with Mail (`connectors/comms/app.yaml`): its package is `crm_comms`, its code this
+/// crate's. It ships with CRM.
+pub const CONNECTOR_COMMS_MANIFEST: &str = include_str!("../connectors/comms/app.yaml");
+
+/// The manifest of the connector app with Sign (`connectors/sign/app.yaml`): its package is `crm_sign`, its code this
+/// crate's. It ships with CRM.
+pub const CONNECTOR_SIGN_MANIFEST: &str = include_str!("../connectors/sign/app.yaml");
+
 /// This app's metadata packages, embedded at build time.
 pub fn packages() -> std::result::Result<Vec<ferrum_meta::Package>, ferrum_meta::MetaError> {
     ferrum_meta::catalog::load_embedded(EMBEDDED)
@@ -257,6 +278,8 @@ mod tests {
         let ui = ferrum_apps::ui::prepare("crm", files).expect("ui/dist is an interface release");
         assert!(UI.iter().any(|(p, _)| *p == "index.html") && !UI.iter().any(|(p, _)| p.starts_with('.')), "{}", ui.digest);
         ferrum_apps::AppManifest::parse(CONNECTOR_MANIFEST).expect("connectors/erp/app.yaml");
+        ferrum_apps::AppManifest::parse(CONNECTOR_COMMS_MANIFEST).expect("connectors/comms/app.yaml");
+        ferrum_apps::AppManifest::parse(CONNECTOR_SIGN_MANIFEST).expect("connectors/sign/app.yaml");
     }
 
     #[test]

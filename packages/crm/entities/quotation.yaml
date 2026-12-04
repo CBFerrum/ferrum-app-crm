@@ -22,6 +22,7 @@
 - name: Quotation
   label: Quotation
   kind: document
+  agent: {money: false, decides: [approved_by], sends: false}
   module: crm
   submittable: true
   company_scoped: true
@@ -93,7 +94,7 @@
     - {name: validity_after_date, check: "doc.valid_till == null || doc.valid_till >= doc.posting_date", message: "Valid till cannot be before the quotation date"}
     - {name: has_items, check: "size(doc.items) > 0", message: "Add at least one item", on: submit}
   actions:
-    - {name: approve_quotation, label: Approve, docstatus: [0], permission: write, condition: "doc.needs_approval && doc.approved_by == null"}
+    - {name: approve_quotation, label: Approve, docstatus: [0], permission: write, condition: "doc.needs_approval && doc.approved_by == null", contract: {effect: transactional_action, completion: "The draft quotation is approved by the caller, who is named on it, and can be submitted", returns: {type: object, properties: {approved_by: {type: string}}}, agent: {money: false, destructive: false, decides: true}}}
     - name: add_rule_needs
       label: Add What the Rules Need
       docstatus: [0]
@@ -103,8 +104,9 @@
         effect: transactional_action
         completion: "Every line the product rules need is on the draft quotation: required items and shortfalls at their price, what a kit includes at a 100% line discount. Two items that exclude each other are left for a person to choose between"
         returns: {type: object, properties: {added: {type: array, items: {type: object, properties: {item: {type: string, format: uuid, "x-ferrum-link": Item}, qty: {type: string}, included: {type: boolean}}}}, message: {type: string}}}
-    - {name: mark_sent, label: Mark as Sent, docstatus: [1], permission: submit, condition: "doc.status == 'Open' || doc.status == 'Sent' || doc.status == 'Viewed'"}
-    - {name: mark_accepted, label: Accepted, docstatus: [1], permission: submit, condition: "doc.status == 'Open' || doc.status == 'Sent' || doc.status == 'Viewed'", confirm: "Record that the customer accepted this quotation?"}
+        agent: {money: false, destructive: false, decides: false}
+    - {name: mark_sent, label: Mark as Sent, docstatus: [1], permission: submit, condition: "doc.status == 'Open' || doc.status == 'Sent' || doc.status == 'Viewed'", contract: {effect: transactional_action, completion: "The quotation is Sent today and the links sent before stop working; nothing is sent to anyone by this", returns: {type: object, properties: {status: {type: string}}}, agent: {money: false, destructive: false, decides: false}}}
+    - {name: mark_accepted, label: Accepted, docstatus: [1], permission: submit, condition: "doc.status == 'Open' || doc.status == 'Sent' || doc.status == 'Viewed'", confirm: "Record that the customer accepted this quotation?", contract: {effect: transactional_action, completion: "The quotation is Accepted, by the caller, and the links stop working; with the setting Order an Accepted Quotation on and ERP installed a draft sales order is made too", returns: {type: object, properties: {status: {type: string}, ordered: {}}}, agent: {money: false, destructive: false, decides: true}}}
     # Sending: one press makes the document, the signed link and the message from the package's templates (a workspace
     # edits them under Settings), and records it as sent. The customer's link runs the three actions below it.
     - name: send_quotation
@@ -152,6 +154,11 @@
           attachments: ["results[1]"]
           values: {url: "results[2] != null ? results[2].url : (results[3] != null ? results[3].url : results[4].url)"}
           secret: [url]
+      contract:
+        effect: external_effect
+        unknown_outcome: manual
+        completion: "The quotation is Sent, its document and the customer's signed link exist, and a message with both goes to the address given or the quotation's own, by the platform's message path (consent, opt-out and limits enforced there) after this commits; links sent before stop working"
+        returns: {type: object}
     # What the customer does on their link or the portal. They are not signed in: each action's conditions and parameters are all they
     # have. A person of the workspace is refused them (src/quotation.rs): their own are Accepted, Rejected and the activities.
     - name: customer_accept
@@ -188,6 +195,11 @@
       params:
         - {name: lost_reason, type: link, to: LostReason, label: Reason, required: true}
         - {name: lost_detail, type: text, label: Detail}
+      contract:
+        effect: transactional_action
+        completion: "The quotation is Rejected with the reason and detail given and its links stop working; its deal stays open for another revision"
+        returns: {type: object, properties: {status: {type: string}}}
+        agent: {money: false, destructive: false, decides: false}
     - name: mark_lost
       label: Mark as Lost
       docstatus: [1]
@@ -196,4 +208,9 @@
       params:
         - {name: lost_reason, type: link, to: LostReason, label: Lost Reason, required: true}
         - {name: lost_detail, type: text, label: Detail}
+      contract:
+        effect: transactional_action
+        completion: "The quotation is Lost with the reason and detail given"
+        returns: {type: object, properties: {status: {type: string}}}
+        agent: {money: false, destructive: false, decides: false}
   list: {columns: [number, revision, party_name, posting_date, valid_till, grand_total, status], sort: posting_date desc}

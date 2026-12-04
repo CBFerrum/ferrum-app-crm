@@ -55,6 +55,7 @@ impl DocHook for OpportunityHook {
 
     /// On saving only: a form's live preview is not refused while a person fills in what a stage asks.
     async fn validate_change(&self, hc: &mut HookCtx<'_>, old: Option<&Doc>, doc: &Doc) -> Result<()> {
+        crate::commission::check_won_splits(hc.ctx, old, doc)?;
         requirements(hc, doc, old).await?;
         crate::record_type::check(hc, doc, old, "Opportunity").await
     }

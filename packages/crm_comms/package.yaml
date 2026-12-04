@@ -1,0 +1,9 @@
+package: crm_comms
+version: 0.1.0
+label: CRM and Mail
+description: A sequence's mail goes out as a mail of Mail's own, threaded under the ones before it, with the one-click unsubscribe header pair; without this package it goes through the platform's message channels.
+depends: [crm, comms]
+# Mail's operation for a mail another app makes (the record's own create), with `headers` among its values: the package `comms`
+# at 0.13.5 or later (comms-headers and its fix, commit 5f95a5c: the header checks run for every caller, the system included).
+uses:
+  - {capability: comms.communication.create, version: ">=0.13.5, <1"}

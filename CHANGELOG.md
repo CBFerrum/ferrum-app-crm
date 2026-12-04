@@ -1,5 +1,69 @@
 # Changelog
 
+## 0.23.0
+
+Package `crm` 0.13.2. Needs a platform with the shared outbox (S13 C1). The interface is rebuilt in the build phase.
+
+- **Today without a connection.** Today keeps, under the workspace's lease, the person's open activities due within the week and the
+  deals and leads to follow up, and shows them with a warning when the server cannot be reached. An activity made there, or ticked
+  off, is held in the shared outbox with its key and sent in order, once, when the connection is back; what the server refuses is
+  listed under Not sent until the person discards it. A new activity carries a `client_ref` (unique), so sent twice it is made once.
+  The app has its own worker for `/crm/today` and may be installed on a phone. Deals and contacts stay read-only offline.
+
+## 0.22.1
+
+Package `crm` 0.13.1. No interface change.
+
+- **No placeholder mailbox connections.** The two connections that shipped turned off on placeholder addresses (a shared mailbox and a
+  person's own) are gone: a person connects their Gmail or Microsoft 365 mailbox and calendar by sign-in in Mail (Mail 0.36 and later),
+  which stores that mail as Communications of its own, and CRM files it on people by exact address as it does any other mail. Nothing is
+  migrated (nothing was launched); a connection a workspace saved under one of the old names stays its own. Company details by domain stays.
+
+## 0.22.0
+
+Package `crm` 0.13.0 (unchanged), new package `crm_sign` 0.1.0 and connector `crm-sign`. Needs the same platform as 0.21.0.
+No interface change (the action is in the quotation form's actions).
+
+- **Send for signature.** With Sign installed and the package `crm_sign`, a submitted quotation that is still open has Send for Signature:
+  it makes the quotation's PDF (kept beside the earlier ones), asks Sign for a request about the quotation through Sign's own operation
+  (called as CRM, in the same transaction, once per revision and request), to the address given or the quotation's own, and asks the
+  signer for a code sent to their e-mail first. Sign sends it within the minute. Once the customer has signed, the quotation is
+  Accepted by the name it was sent to (as when the customer accepts on their link), with a copy of the sealed PDF on it; declined,
+  expired, voided or not sendable, the quotation says why and may be sent again. Only the request the quotation waits on is heard, once; a
+  quotation that is no longer open when they sign keeps what it is, with the signed PDF on it.
+- A sequence step that runs again for one enrolment sends nothing again (test): Mail's create is called under one key per enrolment and
+  step, and the gate refuses the second use.
+- Tests for the guards of commission statements: a submit queues on the plan's row lock; a statement with nothing new is not submitted;
+  a switched-off plan has no new statement.
+
+## 0.21.0
+
+Package `crm` 0.13.0. Needs the same platform as 0.16.0. No interface change (generic forms and CRM Settings).
+
+- **Company details from a domain.** Fill In Company Details on a lead and a prospect (switched on in CRM Settings,
+  Look Up Company Details by Domain) queues a job that asks the connection Company details by domain, which arrives
+  turned off on a placeholder address with no secret and which a workspace describes for its provider. Only the domain
+  is sent: a website's, or for a lead the part after the @ of an address, unless it is one of Public Mail Services
+  (a line each in CRM Settings). The answer is outside input and is checked field by field: texts of at most 140
+  characters without control characters, an industry only if it is one of the field's options, an employee count into
+  the field's own size range, a revenue within bounds, a website that begins with http or https. Only fields that were
+  empty when the job wrote (under the record's lock, as the person who asked) are filled. One look-up per record while
+  one is queued or running; a provider's no ends the job and writes nothing. No provider ships.
+- **A won deal's splits** are changed only by a Sales Manager; a deal reopened is its owner's again.
+- **Marketing engagements.** `crm.lead.record_engagement` (a hidden action, for Campaigns through `uses`) keeps that a
+  lead opened or clicked a marketing email as a Lead Engagement (Campaigns' key makes it once) and works its score out
+  again: Points for an Opened Marketing Email and Points for a Clicked Link in CRM Settings, halved by the activity
+  half-life, the newest 200 counted. It never moves Last Touched or Last Contacted.
+- **Reports read what the caller reads.** A report refuses a filter or a grouping on a field the caller may not read, uses the
+  first grouping they may read when none was chosen (and refuses a caller who may read none), and leaves out the columns of
+  fields they may not read, with their values in rows and totals.
+- **Mail through Mail's gate.** The package `crm_comms` (needs Mail 0.32 or later with `headers` in its create) lets a
+  sequence's mail go out by `comms.communication.create`, called as CRM in the enrolment's transaction once per enrolment
+  and step, with the one-click unsubscribe header pair unchanged. CRM no longer links Mail's crate (a test dependency only).
+  Without the package a sequence's mail goes through the platform's message channels, as it did where Mail was absent.
+- **Contracts.** Every visible action carries its contract (effect, completion, returns).
+- Database: a table `e_lead_engagement`.
+
 ## 0.20.0
 
 Package `crm` 0.12.0. Needs the same platform as 0.16.0. No interface change (generic forms; the deal form shows

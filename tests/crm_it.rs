@@ -78,7 +78,8 @@ async fn fresh_kernel() -> Arc<Kernel> {
     sqlx::raw_sql("drop schema if exists public cascade; create schema public;").execute(&db.pool).await.expect("reset");
     let mut packages = ferrum_domain::packages().expect("platform packages");
     packages.extend(ferrum_app_erp::packages().expect("ERP's packages"));
-    packages.extend(ferrum_app_crm::packages().expect("app packages"));
+    // Without Mail and Sign: their connectors (crm_comms, crm_sign) need them, and are tested in mailbox_it and sign_it.
+    packages.extend(ferrum_app_crm::packages().expect("app packages").into_iter().filter(|p| !["crm_comms", "crm_sign"].contains(&p.name())));
     let catalog = Catalog::from_packages(packages).expect("catalog");
     let mut hooks = HookRegistry::default();
     ferrum_domain::register(&mut hooks);
@@ -86,7 +87,9 @@ async fn fresh_kernel() -> Arc<Kernel> {
     for source in ferrum_app_erp::reports() {
         ferrum_domain::reports::add_source(source);
     }
-    ferrum_app_crm::register(&mut hooks);
+    let crm_packages: Vec<String> = ferrum_app_crm::packages().unwrap().iter().map(|p| p.name().to_string()).collect();
+    hooks.app("crm", &crm_packages, ferrum_app_crm::register);
+    hooks.own("crm", &crm_packages);
     for source in ferrum_app_crm::reports() {
         ferrum_domain::reports::add_source(source);
     }
@@ -937,6 +940,8 @@ async fn scenario() {
     pipelines_and_quotes(&k).await;
     accounts_and_teams(&k).await;
     commissions(&k).await;
+    report_reads(&k).await;
+    activity_refs(&k).await;
     open_forms(&k).await;
 }
 
@@ -2692,13 +2697,24 @@ async fn commissions(k: &Arc<Kernel>) {
     assert_eq!((lines(&b), dec(&b["lines"][0]["share_percent"])), (vec![(d5.to_string(), n("400"), "Won".to_string())], n("40")));
     maria.submit("CommissionStatement", sa).await;
     maria.submit("CommissionStatement", sb).await;
-    anna.update("Opportunity", d5, json!({"splits": [{"person": "ben@comm.test", "percent": "50"}]})).await;
+    // crm-5b: the owner may not re-split their own won deal; a Sales Manager may (queue/crm.md 20 Nov: "Once the deal is Won,
+    // only a Sales Manager changes its splits"; this line was the owner's own edit before)
+    refused(anna.k.update(&anna.ctx, "Opportunity", d5, obj(json!({"splits": [{"person": "ben@comm.test", "percent": "5"}]})), None).await, "Sales Manager");
+    assert_eq!(dec(&anna.get("Opportunity", d5).await["splits"][0]["percent"]), n("40"), "unchanged");
+    anna.update("Opportunity", d5, json!({"title": "Shared, renamed"})).await;
+    maria.update("Opportunity", d5, json!({"splits": [{"person": "ben@comm.test", "percent": "50"}]})).await;
     let r = make(plan).await;
     let (sa, sb) = (made_for(&r, anna_s), made_for(&r, "ben@comm.test"));
     assert_eq!(lines(&maria.get("CommissionStatement", sa).await), [(d5.to_string(), n("-100"), "Changed".to_string())]);
     assert_eq!(lines(&maria.get("CommissionStatement", sb).await), [(d5.to_string(), n("100"), "Changed".to_string())]);
     maria.submit("CommissionStatement", sa).await;
     maria.submit("CommissionStatement", sb).await;
+
+    // a_won_deal_reopened_is_the_owners_again
+    anna.action("Opportunity", d5, "reopen", json!({})).await;
+    anna.update("Opportunity", d5, json!({"splits": [{"person": "ben@comm.test", "percent": "45"}]})).await;
+    anna.update("Opportunity", d5, json!({"splits": [{"person": "ben@comm.test", "percent": "50"}]})).await;
+    won(&anna, d5).await;
 
     // a_cancelled_statement_is_stated_again
     maria.k.cancel(&maria.ctx, "CommissionStatement", sb, None).await.expect("cancelled");
@@ -2778,4 +2794,172 @@ async fn commissions(k: &Arc<Kernel>) {
     let again = k.invoke(&maria.ctx, call()).await.expect("again");
     assert!(!first.repeated && again.repeated, "{again:?}");
     assert_eq!(maria.list("CommissionStatement", json!({"person": "ben@comm.test", "docstatus": 0})).await.len(), 1);
+
+    // submit_waits_on_the_plans_lock: while the plan's row is held, a submit of any of its statements is held up until it is let
+    // go (not a race of two submits: one transaction stays open and the other is seen blocked behind it), then goes through.
+    let d10 = deal(&anna, "Lock", "700", json!({})).await;
+    won(&anna, d10).await;
+    // (the statement the lost submit of the race left as a draft is worked out again by a save, and is the one submitted)
+    let locked = uid(&maria.list("CommissionStatement", json!({"person": anna_s, "docstatus": 0})).await[0]);
+    maria.update("CommissionStatement", locked, json!({"notes": "worked out again"})).await;
+    let mut holder = k.db.tenant_tx(tenant).await.unwrap();
+    sqlx::query("select id from e_commission_plan where tenant_id = $1 and id = $2 for update").bind(tenant).bind(plan).fetch_one(&mut *holder).await.unwrap();
+    let submit = {
+        let (k2, ctx2) = (maria.k.clone(), maria.ctx.clone());
+        tokio::spawn(async move { k2.submit(&ctx2, "CommissionStatement", locked, None).await })
+    };
+    assert!(holds_up(k, &mut holder, &submit).await, "a submit queues on the plan's row lock");
+    holder.commit().await.unwrap();
+    submit.await.unwrap().expect("goes through once the plan is let go");
+
+    // nothing_to_state: a draft with nothing new in it is not submitted
+    let empty = uid(&maria.insert("CommissionStatement", json!({"plan": plan.to_string(), "person": anna_s})).await);
+    assert!(maria.get("CommissionStatement", empty).await["lines"].as_array().unwrap().is_empty());
+    refused(maria.k.submit(&maria.ctx, "CommissionStatement", empty, None).await, "nothing to state");
+
+    // a_switched_off_plan_has_no_new_statement
+    let off = uid(&maria
+        .insert("CommissionPlan", json!({"plan_name": "Off", "period": "Quarter", "start_date": start, "tiers": [{"over": "0", "rate": "5"}], "people": [{"person": "ben@comm.test"}], "disabled": true}))
+        .await);
+    refused(maria.k.insert(&maria.ctx, "CommissionStatement", obj(json!({"plan": off.to_string(), "person": "ben@comm.test"}))).await, "switched off");
+}
+
+/// Whether `first`'s open transaction holds `other` up before `other` is done (without a lock it is just done): one or the
+/// other comes, however loaded the machine.
+async fn holds_up<R>(k: &Kernel, first: &mut ferrum_kernel::Tx, other: &tokio::task::JoinHandle<R>) -> bool {
+    let pid: i32 = sqlx::query_scalar("select pg_backend_pid()").fetch_one(&mut **first).await.unwrap();
+    for _ in 0..2400 {
+        let waits: bool = sqlx::query_scalar("select exists (select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid)))")
+            .bind(pid)
+            .fetch_one(&k.db.pool)
+            .await
+            .unwrap();
+        if waits || other.is_finished() {
+            return waits;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    false
+}
+
+/// K0-7: a report groups, filters and shows only what its caller may read. A workspace role reads every deal with the owner,
+/// the source and the company-currency amount hidden.
+async fn report_reads(k: &Arc<Kernel>) {
+    let tenant = k
+        .create_tenant(NewTenant {
+            slug: "rep07".into(),
+            name: "Report Reads".into(),
+            admin_email: "admin@rep07.test".into(),
+            admin_password: PASSWORD.into(),
+            admin_name: None,
+            packages: vec!["crm".into(), "crm_erp".into()],
+            settings: Some(json!({"fiscal_year_start_month": 4, "timezone": *ZONE})),
+        })
+        .await
+        .expect("tenant");
+    let session = k.login("rep07", "admin@rep07.test", PASSWORD).await.expect("login");
+    let admin = U { k: k.clone(), ctx: k.load_ctx(tenant, session.user, Some(session.token_version), "it".into()).await.expect("ctx") };
+    let inr = admin.one("Currency", json!({"code": "INR"})).await;
+    let company = admin.insert("Company", json!({"company_name": "Report Reads", "abbr": "RR", "default_currency": inr["id"]})).await["id"].clone();
+    let acme = admin.insert("Customer", json!({"customer_name": "Reads Acme"})).await["id"].clone();
+    let deal = admin
+        .insert(
+            "Opportunity",
+            json!({"opportunity_from": "Customer", "customer": acme, "title": "Seen", "amount": "1000", "source": "Referral", "company": company}),
+        )
+        .await;
+    admin.update("Opportunity", uid(&deal), json!({"status": "Won"})).await;
+    for rule in [
+        json!({"entity": "Opportunity", "read": true, "hide": ["assigned_to", "source", "base_amount", "base_weighted_amount"]}),
+        json!({"entity": "Company", "read": true}),
+    ] {
+        let p: ferrum_meta::PermissionDef = serde_json::from_value(rule).unwrap();
+        k.set_role_permission(&admin.ctx, "Deal Viewer", &p).await.expect("role");
+    }
+    let id = k.create_user(&admin.ctx, "viewer@rep07.test", "Viewer", Some(PASSWORD), &["Deal Viewer".to_string()], false).await.expect("user");
+    let viewer = U { ctx: k.load_ctx(tenant, id, None, "it".into()).await.expect("viewer ctx"), k: k.clone() };
+    let run = |who: &U, name: &str, params: &[(&str, &str)]| {
+        let p: HashMap<String, String> = params.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        let (k, ctx, name) = (who.k.clone(), who.ctx.clone(), name.to_string());
+        async move { ferrum_domain::reports::run(&k, &ctx, &name, &p).await }
+    };
+    let forbidden = |r: Result<Value, Error>| assert!(matches!(r, Err(Error::Forbidden(_))), "expected forbidden, got {r:?}");
+
+    // a_report_refuses_grouping_or_filtering_by_a_field_the_caller_cannot_read
+    forbidden(run(&viewer, "win_rate", &[("group_by", "Owner")]).await);
+    forbidden(run(&viewer, "win_rate", &[("group_by", "Source")]).await);
+    forbidden(run(&viewer, "sales_pipeline", &[("assigned_to", "admin@rep07.test")]).await);
+    run(&admin, "win_rate", &[("group_by", "Source")]).await.expect("the administrator groups by any");
+    // a_report_s_default_falls_back_to_a_readable_grouping
+    let by = run(&viewer, "win_rate", &[]).await.expect("no grouping chosen");
+    assert_eq!(by["columns"][0]["label"], json!("Month"), "Owner and Source are hidden from them: {by}");
+    assert!(!serde_json::to_string(&by).unwrap().contains("admin@rep07.test"), "no owner shows: {by}");
+    let theirs = run(&admin, "win_rate", &[]).await.unwrap();
+    assert_eq!(theirs["columns"][0]["label"], json!("Owner"), "their own default");
+    // a_report_leaves_out_columns_the_caller_cannot_read
+    let names = |o: &Value| o["columns"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert!(names(&by).iter().all(|c| !c.ends_with("_amount") && c != "average_won"), "{:?}", names(&by));
+    assert!(by["rows"].as_array().unwrap().iter().chain([&by["totals"]]).all(|r| r.get("won_amount").is_none()), "values go with the column: {by}");
+    assert!(names(&run(&admin, "win_rate", &[]).await.unwrap()).contains(&"won_amount".to_string()));
+    let pipeline = run(&viewer, "sales_pipeline", &[]).await.expect("the pipeline");
+    assert!(!names(&pipeline).contains(&"amount".to_string()) && pipeline["totals"].get("amount").is_none(), "{pipeline}");
+    assert!(names(&run(&admin, "sales_pipeline", &[]).await.unwrap()).contains(&"amount".to_string()));
+}
+
+/// S13-A1: a phone sends an activity again (an answer lost, a reload) under another key: it is made once, by its `client_ref`; and a
+/// person who may not write CRM's records makes none.
+async fn activity_refs(k: &Arc<Kernel>) {
+    let tenant = k
+        .create_tenant(NewTenant {
+            slug: "refs".into(),
+            name: "Refs".into(),
+            admin_email: "admin@refs.test".into(),
+            admin_password: PASSWORD.into(),
+            admin_name: None,
+            packages: vec!["crm".into()],
+            settings: Some(json!({"timezone": "Etc/UTC"})),
+        })
+        .await
+        .expect("tenant");
+    let session = k.login("refs", "admin@refs.test", PASSWORD).await.expect("login");
+    let admin = U { k: k.clone(), ctx: k.load_ctx(tenant, session.user, Some(session.token_version), "it".into()).await.expect("ctx") };
+    let user = |email: &'static str, role: &'static str| {
+        let (k, admin_ctx) = (k.clone(), admin.ctx.clone());
+        async move {
+            let id = k.create_user(&admin_ctx, email, email, Some(PASSWORD), &[role.to_string()], false).await.expect("user");
+            U { ctx: k.load_ctx(tenant, id, None, "it".into()).await.expect("user ctx"), k }
+        }
+    };
+    let anna = user("anna@refs.test", "Sales User").await;
+    let vera = user("vera@refs.test", "CRM Viewer").await;
+    let count = |r: &'static str| {
+        let k = k.clone();
+        async move {
+            let mut tx = k.db.system_tx().await.unwrap();
+            sqlx::query_scalar::<_, i64>("select count(*) from e_activity where tenant_id = $1 and client_ref = $2")
+                .bind(tenant)
+                .bind(r)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap()
+        }
+    };
+    let make = |key: &'static str, who: &U| {
+        let inv = ferrum_kernel::capability::Invocation::new(
+            "crm.activity.create",
+            json!({"values": {"activity_type": "Task", "subject": "Ring Acme", "client_ref": "r-1"}}),
+        )
+        .key(key);
+        let (k2, ctx) = (who.k.clone(), who.ctx.clone());
+        async move { k2.invoke(&ctx, inv).await }
+    };
+    // an_activity_sent_twice_is_made_once
+    make("k1", &anna).await.expect("made");
+    let again = make("k2", &anna).await.expect_err("the same ref under another key");
+    assert!(matches!(&again, Error::Conflict(m) if m.contains("Client Ref")), "a conflict naming the ref: {again:?}");
+    assert_eq!(count("r-1").await, 1, "made once");
+    // a_person_without_crm_write_is_refused
+    let refused_to_write = vera.k.insert(&vera.ctx, "Activity", obj(json!({"activity_type": "Task", "subject": "No", "client_ref": "r-2"}))).await;
+    assert!(matches!(refused_to_write, Err(Error::Forbidden(_))), "{refused_to_write:?}");
+    assert_eq!(count("r-2").await, 0, "no row");
 }

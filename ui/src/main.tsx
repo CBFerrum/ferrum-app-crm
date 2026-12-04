@@ -7,10 +7,19 @@
 // /open, in the app that shows them).
 
 import { mountApp, setFrameMode } from "@ferrum/records/frame";
+import { routeBase } from "@ferrum/client";
+import { keepToTheLease } from "./offline";
 import { CRM_PACKAGES, routes } from "./routes";
 import "./styles.css";
 
 setFrameMode("app", CRM_PACKAGES);
+keepToTheLease();
+
+// Today opens without a connection under this app's own worker; one that cannot register (a private window, an old browser)
+// leaves it working online.
+if ("serviceWorker" in navigator) {
+  void navigator.serviceWorker.register(`${routeBase("crm")}sw.js`, { scope: routeBase("crm") }).catch(() => {});
+}
 
 mountApp({
   route: "crm",

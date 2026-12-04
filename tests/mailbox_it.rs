@@ -1,8 +1,7 @@
 //! CRM beside the real Mail (`ferrum-app-comms`) against a real PostgreSQL (`FERRUM_CRM_TEST_DATABASE_URL`):
-//! the connections the package offers (CR-2), pulled through the platform's test connections (each operation answers
-//! from its fixture, nobody is called), and what the sequences send through Mail (item 4, below).
+//! the one connection the package offers (company details; a mailbox is connected by sign-in in Mail), the mail Mail keeps filed on
+//! people by address, and what the sequences send through Mail (below).
 
-use ferrum_kernel::connections::ConnectionInput;
 use ferrum_kernel::tenant::NewTenant;
 use ferrum_kernel::{Ctx, Db, DbConfig, Doc, HookRegistry, Kernel, KernelSettings, ListQuery};
 use ferrum_meta::Catalog;
@@ -57,12 +56,15 @@ async fn fresh_kernel() -> Arc<Kernel> {
     ferrum_kernel::vault::open(&db, opener, false).await.expect("the vault");
     let mut packages = ferrum_domain::packages().expect("platform packages");
     packages.extend(ferrum_app_erp::packages().expect("ERP's packages"));
-    packages.extend(ferrum_app_crm::packages().expect("CRM's packages"));
+    // Without Sign: its connector (crm_sign) is tested in sign_it.
+    packages.extend(ferrum_app_crm::packages().expect("CRM's packages").into_iter().filter(|p| p.name() != "crm_sign"));
     packages.extend(ferrum_app_comms::packages().expect("Mail's packages"));
     let mut hooks = HookRegistry::default();
     ferrum_domain::register(&mut hooks);
     hooks.app("erp", &[], ferrum_app_erp::register);
-    ferrum_app_crm::register(&mut hooks);
+    let crm_packages: Vec<String> = ferrum_app_crm::packages().unwrap().iter().map(|p| p.name().to_string()).collect();
+    hooks.app("crm", &crm_packages, ferrum_app_crm::register);
+    hooks.own("crm", &crm_packages);
     hooks.app("comms", &[], ferrum_app_comms::register);
     for source in ferrum_app_erp::reports().into_iter().chain(ferrum_app_crm::reports()) {
         ferrum_domain::reports::add_source(source);
@@ -76,7 +78,12 @@ async fn fresh_kernel() -> Arc<Kernel> {
 async fn drain(k: &Kernel) {
     for _ in 0..4 {
         let mut tx = k.db.system_tx().await.unwrap();
-        sqlx::query("update job set run_at = now() where status = 'queued'").execute(&mut *tx).await.unwrap();
+        // Only rows this statement can lock, and only those still in the future: another scenario's runner holding rows
+        // would deadlock a plain update of every workspace's jobs (40P01).
+        sqlx::query("update job set run_at = now() where id in (select id from job where status = 'queued' and run_at > now() for update skip locked)")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
         tx.commit().await.unwrap();
         while k.run_jobs_once(4).await.unwrap() > 0 {}
         while k.dispatch_outbox_once().await.expect("dispatch") > 0 {}
@@ -102,7 +109,7 @@ async fn scenario() {
             admin_email: "admin@mailbox.test".into(),
             admin_password: PASSWORD.into(),
             admin_name: None,
-            packages: vec!["crm".into(), "crm_erp".into(), "comms".into()],
+            packages: vec!["crm".into(), "crm_erp".into(), "comms".into(), "crm_comms".into()],
             settings: Some(json!({"timezone": "Etc/UTC"})),
         })
         .await
@@ -114,126 +121,42 @@ async fn scenario() {
     let anna =
         k.create_user(&admin.ctx, "anna@mailbox.test", "Anna Rep", Some(PASSWORD), &["Sales User".to_string(), "Comms User".to_string()], false).await.unwrap();
     let _ = anna;
-    connections(&admin, tenant, &company).await;
+    crm_installs_without_connections(&admin).await;
+    mail_is_filed_on_people(&admin, tenant, &company).await;
     sequence_mail(&admin, tenant, &company).await;
     sequence_opt_out(&admin, &company).await;
     resume(&admin, &company).await;
+    sequence_repeat(&admin, tenant, &company).await;
 }
 
-/// The two connections CRM offers: valid as shipped and off; pulled through a test connection, the headers and the
-/// events land on Mail's records and CRM files them; a person-owned connection cannot be pulled.
-async fn connections(admin: &U, tenant: Uuid, company: &Value) {
-    let k = &admin.k;
-    let offered = k.connection_defs(&admin.ctx).await.unwrap();
-    let shipped = |name: &str| offered.iter().find(|c| c["name"] == name).unwrap_or_else(|| panic!("{name} is offered: {offered:?}")).clone();
-    for name in ["crm_shared_mailbox", "crm_personal_mailbox"] {
-        let c = shipped(name);
-        assert_eq!(
-            (c["enabled"].clone(), c["id"].clone(), c["offered"].clone()),
-            (json!(false), Value::Null, json!(true)),
-            "{name} arrives off, not yet taken up"
-        );
-        assert_eq!(c["source"], json!("package:crm"));
-        // as shipped it is a description the platform accepts (placeholders and all), saved off
-        let input: ConnectionInput =
-            serde_json::from_value(json!({"name": name, "label": c["label"], "description": c["description"], "enabled": false})).unwrap();
-        k.save_connection_def(&admin.ctx, None, &input).await.unwrap_or_else(|e| panic!("{name} as shipped: {e:?}"));
+/// CRM ships one connection (company details by domain) and no placeholder mailbox: a person connects their mailbox by sign-in
+/// in Mail, which keeps the mail as Communications of its own.
+async fn crm_installs_without_connections(admin: &U) {
+    let offered = admin.k.connection_defs(&admin.ctx).await.unwrap();
+    let mine: Vec<&Value> = offered.iter().filter(|c| c["source"] == json!("package:crm")).collect();
+    assert_eq!(mine.len(), 1, "one connection is CRM's: {offered:?}");
+    assert_eq!((mine[0]["name"].clone(), mine[0]["enabled"].clone()), (json!("crm_company_data"), json!(false)));
+    for gone in ["crm_shared_mailbox", "crm_personal_mailbox"] {
+        assert!(!offered.iter().any(|c| c["name"] == gone), "{gone} is no longer offered");
     }
-    let shared = shipped("crm_shared_mailbox")["description"].clone();
-    assert!(shared["pulls"].as_array().unwrap().len() == 1 && shipped("crm_personal_mailbox")["description"]["pulls"].is_null());
-    let asked = format!("{}{}", shared["operations"], shared["pulls"]);
-    assert!(!asked.contains("body") && !asked.contains("content") && !asked.contains("attachment"), "headers only: nothing of a body is asked for or mapped");
+}
 
-    // ── pulled: a test connection answers each operation from its fixture
+/// What Mail keeps of a mail, CRM files on people by exact address, whatever the case: Jane's on the contact, Pat's on the lead,
+/// a stranger's on nobody.
+async fn mail_is_filed_on_people(admin: &U, tenant: Uuid, company: &Value) {
     let jane =
         uid(&admin.insert("Contact", json!({"first_name": "Jane", "last_name": "Lee", "emails": [{"email": "jane@acme.test", "is_primary": true}]})).await);
     let pat = uid(&admin
         .insert("Lead", json!({"first_name": "Pat", "last_name": "Prospect", "email": "pat@lead.test", "source": "Website", "company": company}))
         .await);
-    let now = chrono::Utc::now();
-    let at = |h: i64| (now + chrono::Duration::hours(h)).to_rfc3339();
-    let messages = |extra: Value| {
-        let mut list = vec![
-            json!({"id": "p1", "message_id": "mid-1@provider.test", "subject": "Spares quote", "from": {"address": "JANE@acme.test", "name": "Jane Lee"}, "to": [{"address": "sales@mailbox.test"}],
-                   "cc": [{"address": "boss@acme.test"}], "received_at": at(-2), "body": "A SECRET BODY", "attachments": [{"name": "secret.pdf"}]}),
-            json!({"id": "p2", "subject": "Hello from Pat", "from": {"address": "pat@lead.test"}, "to": [{"address": "sales@mailbox.test"}], "received_at": at(-1)}),
-            json!({"id": "p3", "message_id": "mid-3@provider.test", "subject": "Nobody knows me", "from": {"address": "stranger@elsewhere.test"}, "received_at": at(-1)}),
-        ];
-        if let Some(x) = extra.as_object() {
-            list.push(Value::Object(x.clone()));
-        }
-        json!({"status": 200, "body": {"messages": list, "next_page_token": null}})
-    };
-    let events = |start: i64, status: &str| {
-        json!({"status": 200, "body": {"events": [{"id": "ev1", "title": "Spares call", "start": at(start), "end": at(start + 1), "status": status,
-                "organizer": {"address": "anna@mailbox.test"}, "attendees": [{"address": "jane@acme.test"}, {"address": "anna@mailbox.test"}]}], "next_page_token": null}})
-    };
-    let as_test = |fixture_messages: Value, fixture_events: Value, with_events: bool| {
-        let mut d = shared.clone();
-        d["test"] = json!(true);
-        d["operations"]["list_messages"]["fixture"] = fixture_messages;
-        d["operations"]["list_events"]["fixture"] = fixture_events;
-        if with_events {
-            // not shipped (below): what mapping events onto Mail's CalendarEvent would be
-            d["pulls"].as_array_mut().unwrap().push(
-                json!({"name": "events", "operation": "list_events", "every_minutes": 15, "items_at": "/events", "cursor": "token",
-                "next_at": "/next_page_token", "map": {"entity": "CalendarEvent", "by": {"ical_uid": "item.id", "owner": "item.organizer.address"},
-                "set": {"subject": "item.title", "starts_at": "item.start", "ends_at": "item.end", "attendees": "item.attendees.map(a, {'email': a.address})"},
-                "create": {"fetched": "true", "visibility": "'Private'"}}}),
-            );
-        }
-        let d: ConnectionInput =
-            serde_json::from_value(json!({"name": "crm_shared_mailbox", "label": "Shared mailbox", "description": d, "enabled": true})).unwrap();
-        d
-    };
-    // taking up the offered connection: the same name, so the same connection as the shipped one saved off above
-    let listed = k.connection_defs(&admin.ctx).await.unwrap();
-    let id: Uuid = listed.iter().find(|c| c["name"] == "crm_shared_mailbox").unwrap()["id"].as_str().unwrap().parse().unwrap();
-    k.save_connection_def(&admin.ctx, Some(id), &as_test(messages(Value::Null), events(24, "confirmed"), false)).await.expect("the test variant");
-    let pull = |name: &'static str| async move {
-        k.pull_now(&admin.ctx, id, name).await.unwrap();
-        drain(k).await;
-    };
-    pull("messages").await;
-    let pulls = k.connection_pulls(&admin.ctx, id).await.unwrap();
-    assert!(pulls.iter().all(|p| p["last_error"].is_null()), "{pulls:?}");
-    let comms = admin.list("Communication", json!({})).await;
-    assert_eq!(comms.len(), 3, "{}", comms.iter().map(|c| c["subject"].to_string()).collect::<Vec<_>>().join(" "));
-    assert!(
-        comms.iter().all(|c| c["content"].is_null() && c["text_content"].is_null() && c["direction"] == json!("Received")),
-        "headers only: no body anywhere"
-    );
-    assert!(!serde_json::to_string(&comms).unwrap().contains("SECRET"), "nor a file's name");
+    received(admin, tenant, "JANE@acme.test", "Spares quote", json!({"message-id": "<mid-1@provider.test>"})).await;
+    received(admin, tenant, "pat@lead.test", "Hello from Pat", json!({"message-id": "<mid-2@provider.test>"})).await;
+    received(admin, tenant, "stranger@elsewhere.test", "Nobody knows me", json!({"message-id": "<mid-3@provider.test>"})).await;
     assert_eq!(titles(&admin.timeline("Contact", jane).await, "email"), ["Spares quote"], "filed on Jane by her address, in any case");
     assert_eq!(titles(&admin.timeline("Lead", pat).await, "email"), ["Hello from Pat"]);
-    // pulled again with one more message: the first are not made twice
-    let more = json!({"id": "p4", "message_id": "mid-4@provider.test", "subject": "One more", "from": {"address": "jane@acme.test"}, "received_at": at(0)});
-    k.save_connection_def(&admin.ctx, Some(id), &as_test(messages(more), events(24, "confirmed"), false)).await.unwrap();
-    pull("messages").await;
-    assert_eq!(admin.list("Communication", json!({})).await.len(), 4, "three were there; one more, none twice");
+    received(admin, tenant, "jane@acme.test", "One more", json!({"message-id": "<mid-4@provider.test>"})).await;
     assert_eq!(titles(&admin.timeline("Contact", jane).await, "email").len(), 2);
-
-    // ── why events are not pulled: mapped onto Mail's CalendarEvent (fetched or not) they invite the guests again
-    k.save_connection_def(&admin.ctx, Some(id), &as_test(messages(Value::Null), events(24, "confirmed"), true)).await.unwrap();
-    pull("events").await;
-    let invited = admin.list("Communication", json!({"direction": "Sent"})).await;
-    assert!(
-        invited.iter().any(|c| c["subject"].as_str().is_some_and(|s| s.starts_with("Invitation: Spares call")) && c["recipients"] == json!("jane@acme.test")),
-        "{invited:?}"
-    );
-
-    // ── a person's own mailbox: its pulls run as each person who connected it (BD-50), so with nobody connected there is
-    // nothing to pull, and an administrator's "pull now" finds no pull rather than pulling as no one
-    let mut personal = shipped("crm_personal_mailbox")["description"].clone();
-    personal["pulls"] = shared["pulls"].clone();
-    let input: ConnectionInput =
-        serde_json::from_value(json!({"name": "crm_personal_mailbox", "label": "Personal", "description": personal, "enabled": true})).unwrap();
-    let listed = k.connection_defs(&admin.ctx).await.unwrap();
-    let existing = listed.iter().find(|c| c["name"] == "crm_personal_mailbox").unwrap()["id"].as_str().unwrap().parse().unwrap();
-    k.save_connection_def(&admin.ctx, Some(existing), &input).await.unwrap();
-    assert!(matches!(k.pull_now(&admin.ctx, existing, "messages").await, Err(ferrum_kernel::Error::NotFound(_))));
-    assert!(k.connection_pulls(&admin.ctx, existing).await.unwrap().is_empty(), "no pull until someone connects their account");
-    let _ = tenant;
+    assert_eq!(admin.list("Communication", json!({"direction": "Received"})).await.len(), 4);
 }
 
 /// What a received mail looks like to CRM once Mail has kept it: its headers, as Mail keeps them.
@@ -518,4 +441,57 @@ async fn resume(admin: &U, company: &Value) {
         k.run_action(&admin.ctx, "SequenceEnrolment", kit_en, "resume_enrolment", json!({})).await,
         "stopped before step 2, and the sequence has 1 step now",
     );
+}
+
+/// A step that runs again for the same enrolment (a restored backup, a hand edit of the enrolment) sends nothing again: the
+/// mail goes through the gate with the key `sequence:{enrolment}:{step}`, and the gate refuses the second use of it (the thread
+/// the mail answers has grown, so its input is no longer the first's). That says the step's mail exists: the step is done, the
+/// enrolment moves on to the next one (so the replay ends, it is not tried again every hour), and the timeline's Email stays one.
+async fn sequence_repeat(admin: &U, tenant: Uuid, company: &Value) {
+    let k = &admin.k;
+    let step_of = json!({"step_type": "Message", "after_days": 0, "message": "x_seq_mail"});
+    let seq = uid(&admin.insert("Sequence", json!({"sequence_name": "Twice over", "applies_to": "Lead", "steps": [step_of.clone(), step_of]})).await);
+    let fay = uid(&admin.insert("Lead", json!({"first_name": "Fay", "last_name": "Seq", "email": "fay@seq.test", "company": company})).await);
+    let en = uid(&admin.insert("SequenceEnrolment", json!({"sequence": seq.to_string(), "lead": fay.to_string()})).await);
+    ferrum_app_crm::maintenance(k, tenant).await.unwrap();
+    let mails = || async { admin.list("Communication", json!({"direction": "Sent", "recipients": "fay@seq.test"})).await };
+    let emails = || async { admin.list("Activity", json!({"lead": fay.to_string(), "activity_type": "Email"})).await.len() };
+    let first = mails().await;
+    assert_eq!((first.len(), emails().await), (1, 1), "step 1 went once: {first:?}");
+    assert_eq!(admin.get("SequenceEnrolment", en).await["next_step"], json!(2));
+
+    // ── the enrolment is put back before step 1 and is due: the same step runs again
+    let mut tx = k.db.system_tx().await.unwrap();
+    sqlx::query("update e_sequence_enrolment set next_step = 1, next_run_at = now() - interval '1 minute' where tenant_id = $1 and id = $2")
+        .bind(tenant)
+        .bind(en)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    ferrum_app_crm::maintenance(k, tenant).await.unwrap();
+    let after = mails().await;
+    assert_eq!(after.len(), 1, "no second mail for the same enrolment and step: {after:?}");
+    assert_eq!(after[0]["id"], first[0]["id"]);
+    assert_eq!(emails().await, 1, "nor a second Email on the timeline");
+    let e = admin.get("SequenceEnrolment", en).await;
+    assert_eq!((e["status"].clone(), e["next_step"].clone()), (json!("Active"), json!(2)), "the replay ended, the enrolment moved on: {e:?}");
+    assert!(e["log"].as_str().unwrap().contains("was sent through Mail before"), "{:?}", e["log"]);
+    let kept: i64 = sqlx::query_scalar("select count(*) from crm_sequence_mail where enrolment = $1")
+        .bind(en)
+        .fetch_one(&mut *k.db.system_tx().await.unwrap())
+        .await
+        .unwrap();
+    assert_eq!(kept, 1, "one Message-ID kept for the one mail");
+    // ── and the second step then goes as any
+    let mut tx = k.db.system_tx().await.unwrap();
+    sqlx::query("update e_sequence_enrolment set next_run_at = now() - interval '1 minute' where tenant_id = $1 and id = $2")
+        .bind(tenant)
+        .bind(en)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    ferrum_app_crm::maintenance(k, tenant).await.unwrap();
+    assert_eq!((mails().await.len(), admin.get("SequenceEnrolment", en).await["status"].clone()), (2, json!("Completed")));
 }

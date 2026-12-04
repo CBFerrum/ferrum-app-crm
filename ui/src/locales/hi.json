@@ -391,5 +391,13 @@
   "{submitted} of {total} submitted": "{submitted} of {total} submitted",
   "{value} on {date}": "{value} on {date}",
   "{value} once weighted by probability": "संभावना से भारित करने पर {value}",
-  "{value} won": "{value} जीते"
+  "{value} won": "{value} जीते",
+  "Something was not accepted: see Not sent": "कुछ स्वीकार नहीं हुआ: «नहीं भेजे गए» देखें",
+  "This device cannot keep it. Try again when you are online.": "यह उपकरण इसे सहेज नहीं सकता। ऑनलाइन होने पर फिर कोशिश करें।",
+  "Task: {value}": "कार्य: {value}",
+  "Not sent": "नहीं भेजे गए",
+  "Discard": "छोड़ दें",
+  "Waiting to send": "भेजने की प्रतीक्षा में",
+  "You are offline: this is what was kept on this device at {time}": "आप ऑफ़लाइन हैं: यह वह है जो {time} पर इस उपकरण पर सहेजा गया था",
+  "activity": "गतिविधि"
 }

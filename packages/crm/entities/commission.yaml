@@ -15,6 +15,7 @@
 - name: CommissionPlan
   label: Commission Plan
   kind: master
+  agent: {money: false, decides: true, sends: false}
   module: crm
   title_field: plan_name
   company_scoped: true
@@ -42,6 +43,7 @@
         effect: transactional_action
         completion: "Each person on the plan with something to state as of the day has one draft statement; a person who already has a draft gets no second one"
         returns: {type: object, properties: {made: {type: array, items: {type: object, properties: {id: {type: string, format: uuid, "x-ferrum-link": CommissionStatement}, person: {type: string}}}}, skipped: {type: array, items: {type: string}}}}
+        agent: {money: false, destructive: false, decides: false}
   list: {columns: [plan_name, period, start_date, tiers_are, disabled], sort: plan_name asc}
 
 - name: CommissionStatementLine
@@ -70,6 +72,7 @@
 - name: CommissionStatement
   label: Commission Statement
   kind: document
+  agent: {money: {amount: commission, currency: currency, on: [submit, cancel]}, decides: true, sends: false}
   module: crm
   internal: true
   submittable: true
@@ -86,8 +89,9 @@
     - {name: as_of, type: date, required: true, default_expr: today, in_list: true, in_filter: true, description: "Deals won up to this day count"}
     - {name: lines, type: table, of: CommissionStatementLine, read_only: true, no_copy: true}
     - {name: periods, type: table, of: CommissionStatementPeriod, read_only: true, no_copy: true}
-    - {name: credited, type: currency, read_only: true, no_copy: true, label: Credited, description: "The sum of the lines"}
-    - {name: commission, type: currency, read_only: true, no_copy: true, in_list: true, label: Commission Due, description: "The sum of the periods' Due; negative when more is taken back than earned"}
+    - {name: currency, type: link, to: Currency, read_only: true, no_copy: true, description: "The company's currency, which the statement's amounts are in"}
+    - {name: credited, type: currency, currency: currency, read_only: true, no_copy: true, label: Credited, description: "The sum of the lines"}
+    - {name: commission, type: currency, currency: currency, read_only: true, no_copy: true, in_list: true, label: Commission Due, description: "The sum of the periods' Due; negative when more is taken back than earned"}
     - {name: basis, type: data, read_only: true, hidden: true, no_copy: true, description: "A digest of the lines and periods as last worked out: submitting refuses if they would be different now"}
     - {name: notes, type: text}
   list: {columns: [number, person, plan_name, as_of, commission], sort: as_of desc}

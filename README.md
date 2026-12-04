@@ -7,7 +7,7 @@
 
 <br>
 
-[![Version](https://img.shields.io/badge/version-0.20.0-0f766e?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.23.0-0f766e?style=flat-square)](CHANGELOG.md)
 [![Licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-blue?style=flat-square)](LICENSE)
 [![Ferrum platform](https://img.shields.io/badge/runs%20on-Ferrum-2f5bea?style=flat-square)](https://github.com/CBFerrum/Ferrum)
 ![Rust](https://img.shields.io/badge/Rust-server-b7410e?style=flat-square&logo=rust)
@@ -39,9 +39,9 @@ priced and taxed by the same engine that invoices it.
 
 | | |
 |---|---|
-| **Version** | 0.20.0 (packages: `crm` 0.12.0, `crm_erp` 0.1.2) |
+| **Version** | 0.23.0 (packages: `crm` 0.13.2, `crm_erp` 0.1.2, `crm_comms` 0.1.0, `crm_sign` 0.1.0) |
 | **Kind** | Its own interface at `/crm/` (pipeline board, Today, deal, account, quotation, sequence and forecast pages) plus Ferrum's standard lists and forms for every record |
-| **What it adds** | 36 entities (24 records and 12 line tables), 4 roles, 13 reports, 2 print and document formats, 2 messages, 2 connections, 1 menu with 41 entries, 5 create shortcuts, 5 notification kinds |
+| **What it adds** | 36 entities (24 records and 12 line tables), 4 roles, 13 reports, 2 print and document formats, 2 messages, 1 connection, 1 menu with 41 entries, 5 create shortcuts, 5 notification kinds |
 | **Depends on** | Ferrum platform `>=0.4.0, <0.5`; core, contacts, parties and products packages. Quotation tax and sales orders come with the `crm_erp` connector and ERP |
 | **Works with** | ERP (orders, invoices), Mail (communications and calendar events), Helpdesk (tickets on the account page), Bookings, Forms |
 | **Languages** | English, Arabic, Hindi |
@@ -195,7 +195,9 @@ On a phone:
 - **Order on accept.** A setting (off by default) makes the draft sales order the moment a quotation is accepted.
 - **Revisions.** A quotation is revised by cancelling and amending; Revision, Revises and Replaced By keep the chain.
 - **Approval.** Approval rules set a discount percentage or a total above which someone with a chosen role must approve before submitting. What was approved is kept as a digest of its terms (party, lines, discount, taxes, currency, terms and validity), and a later change needs approval again. The orders and invoices made from it keep the approved terms.
-- **Commission plans and statements.** A plan names its people, its period and tiers (amounts, or percents of each person's target, so a tier past 100 is an accelerator). A deal can be split between people. Make Statements drafts one statement per person: the deals credited or taken back since their last one and the commission due per period; submitted, it stands, and a later change to a deal is the next statement's line. A rep reads only their own.
+- **Company details by domain.** Fill In Company Details on a lead or a prospect (switched on in CRM Settings) asks the connection Company details by domain, set up by the workspace, for what its provider knows of the organization's domain (a website's, or the part after the @ of an address that is not a public mail service). Only the domain is sent. The answer is checked field by field (lengths, the field's own options, a size range from the field's options, a revenue within bounds, a website that starts with http or https) and fills only what was empty; what a person typed stays. One look-up per record at a time.
+- **Marketing engagements.** `crm.lead.record_engagement` (for Campaigns) keeps that a lead opened or clicked a marketing email as a Lead Engagement and works its score out again, with points and the half-life from CRM Settings; it is not contact by a person and never moves Last Touched.
+- **Commission plans and statements.** A plan names its people, its period and tiers (amounts, or percents of each person's target, so a tier past 100 is an accelerator). A deal can be split between people; once it is won, only a Sales Manager changes the splits. Make Statements drafts one statement per person: the deals credited or taken back since their last one and the commission due per period; submitted, it stands, and a later change to a deal is the next statement's line. A rep reads only their own.
 - **Product rules and kits.** An item can require another, exclude another, need so many of another per unit, or be a kit that includes so many of another per unit at no charge. A draft that breaks a rule says so, and Add What the Rules Need adds the missing lines, a kit's components at a 100% line discount, so the customer's document lists what they get and the total is the kit's price; the sales order carries the same lines and prices.
 - **Print format.** A printable quotation, and a customer document (`crm.quotation_document`) that a workspace edits in Settings.
 - **What the customer typed is personal data.** It is exported and erased with the person.
@@ -325,10 +327,11 @@ Lines and child tables (opportunity items, contacts and competitors, quotation i
 |---|---|---|
 | ERP | The `crm_erp` connector adds tax templates and Create Sales Order to a quotation, and the quotation link on a sales order | ERP installed |
 | Mail | Communications are filed on people by address; calendar events become meetings; sequences send through Mail | Mail 0.20 or later for sequence sending |
+| Sign | The `crm_sign` connector adds Send for Signature to a submitted quotation: Sign sends its PDF to the person it is addressed to for a signature, and a signed quotation is Accepted and keeps the sealed PDF | Sign 0.6 or later (package 0.3.4) |
 | Helpdesk, Bookings | Tickets and bookings appear on the timeline and the account page | The app installed |
 | Forms | A form response can create a lead, which assignment rules then take | Forms installed |
 | Platform messages | Quotation mail and notices use editable templates and channels | Mail or an SMTP sender |
-| Outside mailbox and calendar | Two connections, turned off, ship as templates: a shared mailbox and a person's own. They read message headers only (never bodies or files) and need a provider's addresses, scopes and client | A provider account and OAuth client; see [docs/connections.md](docs/connections.md) |
+| Outside mailbox and calendar | A person connects their Gmail or Microsoft 365 mailbox and calendar by sign-in in Mail (Mail 0.36 and later); CRM files that mail and those meetings on people as it does any other | Mail 0.36 or later |
 | REST, MCP, webhooks | Every record and action | API keys |
 
 ## 📊 How it compares
@@ -364,7 +367,7 @@ Compared with Salesforce Sales Cloud, HubSpot Sales Hub, Microsoft Dynamics 365 
 | Consent for calls and email, dated, with how given | ✅ | 🟡 | ✅ | 🟡 | 🟡 | ✅ | 🟡 |
 | Built-in telephony and call recording | ❌ | 🟡 | ✅ | 🟡 | 🟡 | ✅ | 🟡 |
 | WhatsApp, SMS or live chat on the record | ❌ | 🟡 | ✅ | 🟡 | 🟡 | ✅ | 🟡 |
-| Company enrichment from an email domain | ❌ | 🟡 | ✅ | 🟡 | 🟡 | ✅ | 🟡 |
+| Company enrichment from an email domain | 🟡 [11] | 🟡 | ✅ | 🟡 | 🟡 | ✅ | 🟡 |
 | AI summaries and next best action | 🟡 [6] | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | Native mobile app with offline use | 🟡 [7] | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | Ready-made sales dashboard | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -375,13 +378,14 @@ Notes. 🟡 for a leader means a paid add-on, a marketplace app or only part of 
 
 1. A lead a person enters is refused (unless they tick Allow Duplicate) when an open lead, a customer, a contact or a prospect has its email or phone; a prospect when another prospect has its email, phone or website domain, or a customer its email or phone. A refusal names the record only to someone who may open it. A lead repeating a converted, lost or junk lead is saved and linked. Matching is exact (whole email, a phone's last ten digits); contacts and customers themselves are checked only afterwards, by the platform's merge.
 2. A stage asks for six fixed things (amount, close date, primary contact, next step, lines, submitted quotation) and any field of the deal, each maybe with a condition; a record type adds its own per stage. Asked when a person moves a deal forward into the stage; the engine's saves (an order winning a deal) are not held to them.
-3. Two connections ship turned off and read message headers only; a workspace fills in its provider's addresses and client. Mail's own accounts are the route today.
-4. Mail's calendar events are filed on people as meetings; the outside-provider calendar connection ships off and its events are not pulled.
+3. Mail connects the mailbox by sign-in; CRM files what Mail stores. Not run against a real provider.
+4. Calendar events Mail keeps in step are filed as meetings.
 5. One level; rules by discount and total; one approver role.
 6. The platform assistant answers questions about records; nothing summarises a record or suggests a next step yet.
-7. A responsive web interface with touch menus on the board; no native app and no offline cache for CRM screens yet.
+7. A responsive web interface with touch menus on the board; Today's activities open and are added or ticked off without a connection in the browser app (kept on the device under the workspace's lease, sent once when it is back; the app can be installed on a phone); no native shell.
 8. Odoo Community is open source; Odoo Enterprise is not.
 10. Plans with tiers (amounts, or percents of a target as accelerators), splits on deals, and statements that state differences, so a clawback or top-up is a line; no payout to payroll or payables yet.
+11. Fill In Company Details asks a connection the workspace describes (Company details by domain, off as shipped, on a placeholder address): only the organization's domain goes out, and only an answer that passes CRM's checks fills a field that was empty; no provider ships and none was tried
 9. Kits that include other items at no charge (on their own lines, carried to the sales order). No set price shared out over the components, and no configurator (options, attributes, guided selling).
 
 ### 🏆 Where Ferrum CRM stands out
@@ -396,12 +400,20 @@ Notes. 🟡 for a leader means a paid add-on, a marketplace app or only part of 
 ### 🚧 Where the leaders are still ahead
 
 - **Reach-out channels:** built-in telephony, WhatsApp, SMS, live chat and a business-card scan.
-- **Data services:** company enrichment and lead-ad sync (Meta, Google, LinkedIn).
+- **Data services:** a ready provider for company details (CRM asks a connection the workspace describes; none ships) and lead-ad sync (Meta, Google, LinkedIn).
 - **Revenue models:** product bundles, subscriptions, renewals and commission.
-- **Mobile:** a native app with offline use.
+- **Mobile:** a native app (today's activities already work offline in the browser app).
 - **Intelligence:** AI summaries, next best action, predicted close and deal risk.
 - **Sharing:** many-level manager visibility and sharing one record with a user or team.
 - **Ready-made dashboards** and a sandbox with copied data.
+
+### Known limits
+
+- **A mail that failed afterwards still counts as a touch.** A sent mail touches the lead when Mail first records it. If Mail later marks it
+  Failed or Withheld, the lead's Last Touched and Last Contacted stay as they were: the platform does not yet tell an app about a record's
+  later updates, only that it was created (recorded in the platform's needs). A person who sees the failure on the timeline can correct the lead.
+- **Cancelling a quotation does not void its signature request.** A quotation cancelled while it waits for a signature keeps what it is when the
+  customer signs: the signed PDF is on it and a person decides. Void the request in Sign to stop the customer signing.
 
 > [!NOTE]
 > Leader columns are from public product information as of November 2026 and may change. Plans and add-ons differ; check each vendor.
@@ -410,6 +422,10 @@ Notes. 🟡 for a leader means a paid add-on, a marketplace app or only part of 
 
 ### ✅ Recently shipped
 
+- [x] **0.23.0**: Today's activities open without a connection, and an activity can be added or ticked off there and is sent once when the connection is back; the app can be installed on a phone.
+- [x] **0.22.1**: CRM ships no placeholder mailbox connections: a mailbox is connected by sign-in in Mail, and CRM files what Mail stores.
+- [x] **0.22.0**: A quotation goes for signature through Sign (package `crm_sign`); a signature accepts it and keeps the sealed PDF.
+- [x] **0.21.0**: Company details from a domain through a connection the workspace describes; a won deal's splits are changed only by a Sales Manager; Campaigns can tell CRM that a lead opened or clicked a marketing email.
 - [x] **0.20.0**: Commission plans, splits and statements.
 - [x] **0.19.0**: Kits: a product rule Includes adds a kit's components at no charge.
 - [x] **0.18.0**: A stage asks for any field of a deal, with a condition; a record type names its stage by record.
@@ -432,7 +448,7 @@ Notes. 🟡 for a leader means a paid add-on, a marketplace app or only part of 
 ### 🔜 Next up
 
 **Reaching people**
-- [ ] Connect a Gmail or Microsoft 365 mailbox by sign-in. The connections exist but need a provider's description and the platform's per-person pull.
+- [x] Connect a Gmail or Microsoft 365 mailbox by sign-in: Mail connects it and CRM files what Mail stores. Not run against a real provider.
 - [ ] Pull a calendar from an outside provider without inviting every guest again.
 - [ ] Web-to-lead with hidden fields (campaign, page) and a spam guard.
 - [ ] Telephony: click to call, automatic call log, recording.
@@ -454,7 +470,6 @@ Notes. 🟡 for a leader means a paid add-on, a marketplace app or only part of 
 
 ### 🔭 Later
 
-- [ ] Company enrichment from an email domain.
 - [ ] Lead-ad sync from Meta, Google and LinkedIn.
 - [ ] Scoring on behaviour and on contacts and deals; deal risk and predicted close.
 - [ ] AI summary of a lead, deal, account or thread, and a drafted reply.
@@ -468,7 +483,7 @@ Notes. 🟡 for a leader means a paid add-on, a marketplace app or only part of 
 - [ ] Assignment on any field, by capacity or leave, for deals and accounts too.
 - [ ] Manager visibility across several levels; sharing one record with a user or team.
 - [ ] Import that updates or skips existing records, with a dry run.
-- [ ] A native mobile app with offline use and a business-card scan.
+- [ ] A native mobile app and a business-card scan. Today's activities work offline in the browser app (0.23.0).
 - [ ] Partner portal with deal registration; customer portal for quotes and orders.
 - [ ] Slack and Teams alerts.
 - [ ] Field-level hiding of margin and competitor prices.
@@ -543,6 +558,9 @@ packages/crm/     entities (pipeline, quotation, accounts, sequences, forecast, 
                   roles, print format, messages, documents, connections, seed data, SQL
 packages/crm_erp/ the connector: ERP taxes and Create Sales Order on a quotation
 connectors/erp/   the same connector as a separate manifest
+connectors/comms/ the connector with Mail (package crm_comms): a sequence's mail through Mail's own operation
+packages/crm_sign/ the connector with Sign: a quotation sent for signature
+connectors/sign/  the same connector as a separate manifest
 src/              Rust: hooks and actions for leads, deals, quotations, sequences, forecasts,
                   filing, reminders, scoring, assignment, targets, consent, reports
 ui/               its own interface (React and Vite), built into ui/dist
@@ -552,7 +570,7 @@ docs/             connection notes and screenshots
 
 ## 📜 Changelog
 
-Every version is in [CHANGELOG.md](CHANGELOG.md). The latest is **0.20.0**.
+Every version is in [CHANGELOG.md](CHANGELOG.md). The latest is **0.23.0**.
 
 ## 🤝 Contributing
 

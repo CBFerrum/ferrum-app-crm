@@ -19,6 +19,7 @@ use crate::{lookup, stored};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use ferrum_domain::util::{b, find, id, rows, s, set, sys};
+use ferrum_kernel::capability::Invocation;
 use ferrum_kernel::messages::{self, Message, Recipient, Rendered};
 use ferrum_kernel::{Ctx, Doc, DocHook, Error, Filter, HookCtx, Kernel, Result, Tx};
 use serde_json::{Value, json};
@@ -335,21 +336,25 @@ async fn step(k: &Kernel, ctx: &Ctx, tx: &mut Tx, e: Uuid) -> Result<bool> {
                         }
                         r => r,
                     };
+                    let mut again = false;
                     if through_mail(ctx) {
                         let reply_to = owner.as_deref().filter(|o| !o.is_empty());
-                        via_mail(k, ctx, tx, e, (entity, person_id), rendered?, reply_to).await?;
-                        said += &format!("{template} sent through Mail");
+                        again = via_mail(k, ctx, tx, (e, at + 1), (entity, person_id), rendered?, reply_to).await?;
+                        said += &format!("{template} {}", if again { "was sent through Mail before: nothing sent again" } else { "sent through Mail" });
                     } else {
                         let sent = messages::send(k, tx, &sctx, &message).await?;
                         said += &format!("{template} {}", sent.iter().map(|x| x.state.as_str()).collect::<Vec<_>>().join(", "));
                     }
-                    let mut a = Doc::new();
-                    a.insert("activity_type".into(), json!("Email"));
-                    a.insert("status".into(), json!("Done"));
-                    a.insert("subject".into(), json!(template));
-                    a.insert("details".into(), json!(s(&seq, "sequence_name")));
-                    link(&mut a, who, owner.as_deref());
-                    k.insert_tx(&sctx, tx, "Activity", a).await?;
+                    // A step Mail already made for this enrolment is on the timeline once.
+                    if !again {
+                        let mut a = Doc::new();
+                        a.insert("activity_type".into(), json!("Email"));
+                        a.insert("status".into(), json!("Done"));
+                        a.insert("subject".into(), json!(template));
+                        a.insert("details".into(), json!(s(&seq, "sequence_name")));
+                        link(&mut a, who, owner.as_deref());
+                        k.insert_tx(&sctx, tx, "Activity", a).await?;
+                    }
                 }
                 (_, None) => said += "no address, skipped",
                 (None, _) => said += "no template, skipped",
@@ -404,10 +409,19 @@ fn link(a: &mut Doc, who: Person, owner: Option<&str>) {
     }
 }
 
-/// Whether the workspace has Mail as 0.20 made it (the typed reply and threading headers): then a sequence's mail goes
-/// through it; without Mail it goes as it did, through the platform's message channels.
+/// Mail's operation for a mail another app makes (the `uses` of the package `crm_comms`, which needs the same range).
+const MAIL_OPERATION: &str = "comms.communication.create";
+/// The package that lets a sequence's mail go through Mail. (`call_tx` runs Mail's create as the system for the person; Mail
+/// checks the headers for every caller, so the pair, the platform's own, is checked too.)
+const MAIL_PACKAGE: &str = "crm_comms";
+/// The one-click unsubscribe header pair (RFC 8058) as sequence mail has always carried it: the platform's rendering names
+/// them, Mail's allow-list takes them, and they are given as Mail's `headers` map. Their names live here and nowhere else.
+const UNSUBSCRIBE: [&str; 2] = ["List-Unsubscribe", "List-Unsubscribe-Post"];
+
+/// Whether a sequence's mail goes through Mail: where the package `crm_comms` is installed (CRM and Mail both, and the
+/// gate's grant for Mail's operation); without it it goes as it did, through the platform's message channels.
 fn through_mail(ctx: &Ctx) -> bool {
-    ctx.schema.entity("Communication").is_some_and(|c| c.field("reply_to_address").is_some())
+    ctx.schema.packages.iter().any(|p| p == MAIL_PACKAGE) && ctx.schema.entity("Communication").is_some()
 }
 
 /// Ends enrolment `e` for `reason` (nothing more is sent, nothing is due).
@@ -424,11 +438,20 @@ async fn stop(tx: &mut Tx, tenant: Uuid, e: Uuid, reason: &str) -> Result<()> {
 }
 
 /// One step's message, rendered by the platform for the person (`messages::render_for`: its subject, body, plain text
-/// and, for a promotional template, the opt-out link in the body and the List-Unsubscribe headers), sent through Mail
-/// (`outbound::send`): Reply-To their owner (so an answer reaches the person who is working them), threaded under what
-/// the sequence sent them before (In-Reply-To the last, References all), and its Message-ID kept with the enrolment so
-/// that an answer or a bounce finds it (`crm_sequence_mail`, `filing.rs`).
-async fn via_mail(k: &Kernel, ctx: &Ctx, tx: &mut Tx, enrolment: Uuid, record: (&str, Uuid), shown: Rendered, reply_to: Option<&str>) -> Result<()> {
+/// and, for a promotional template, the opt-out link in the body and the List-Unsubscribe headers), made as a mail by Mail's
+/// own operation (`comms.communication.create`, through the gate as CRM, in this transaction, once per enrolment and step; a repeat of a step is told apart and sends nothing):
+/// Reply-To their owner (so an answer reaches the person who is working them), threaded under what the sequence sent them
+/// before (In-Reply-To the last, References all), and its Message-ID kept with the enrolment so that an answer or a bounce
+/// finds it (`crm_sequence_mail`, `filing.rs`).
+async fn via_mail(
+    k: &Kernel,
+    ctx: &Ctx,
+    tx: &mut Tx,
+    (enrolment, step): (Uuid, usize),
+    record: (&str, Uuid),
+    shown: Rendered,
+    reply_to: Option<&str>,
+) -> Result<bool> {
     let sctx = sys(ctx);
     let Rendered { address, subject, html, text, list_unsubscribe, .. } = shown;
     let (Some(subject), Some(html)) = (subject, html) else { return Err(Error::invalid("the template has no e-mail wording")) };
@@ -438,40 +461,55 @@ async fn via_mail(k: &Kernel, ctx: &Ctx, tx: &mut Tx, enrolment: Uuid, record: (
             .bind(enrolment)
             .fetch_all(&mut **tx)
             .await?;
-    // Mail takes these as typed headers (its `Message.headers`); a Mail before that has no field for them, and the
-    // link stays in the body alone.
-    let mut headers = std::collections::BTreeMap::new();
-    if let Some((url, post)) = list_unsubscribe
-        && ctx.schema.entity("Communication").is_some_and(|c| c.field("headers").is_some())
-    {
-        headers.insert("List-Unsubscribe".to_string(), url);
-        headers.insert("List-Unsubscribe-Post".to_string(), post);
-    }
-    let sent = ferrum_app_comms::outbound::send(
-        k,
-        &sctx,
-        tx,
-        &ferrum_app_comms::outbound::Message {
-            to: vec![address.clone()],
-            subject,
-            html,
-            text,
-            reference: Some((record.0.to_string(), record.1)),
-            reply_to: reply_to.map(str::to_string),
-            in_reply_to: before.first().cloned(),
-            references: before.iter().rev().cloned().collect(),
-            headers,
-            ..Default::default()
-        },
-    )
-    .await?;
+    // The one-click unsubscribe pair, exactly as the platform rendered it.
+    let headers = match list_unsubscribe {
+        Some((url, post)) => {
+            let mut pair = serde_json::Map::new();
+            pair.insert(UNSUBSCRIBE[0].to_string(), json!(url));
+            pair.insert(UNSUBSCRIBE[1].to_string(), json!(post));
+            Value::Object(pair)
+        }
+        None => Value::Null,
+    };
+    let values = json!({
+        "channel": "Email",
+        "direction": "Sent",
+        "subject": subject,
+        "content": html,
+        "text_content": text,
+        "recipients": address,
+        "reference_entity": record.0,
+        "reference_id": record.1.to_string(),
+        "reply_to_address": reply_to,
+        "in_reply_to": before.first(),
+        "mail_references": if before.is_empty() { Value::Null } else { json!(before.iter().rev().cloned().collect::<Vec<_>>().join(" ")) },
+        "headers": headers,
+        "seen": true,
+    });
+    let ask = Invocation::new(MAIL_OPERATION, json!({"values": values})).key(format!("sequence:{enrolment}:{step}"));
+    let made = match k.call_tx(&crate::keys::handle(k)?, &sctx, tx, &ask).await {
+        Ok(receipt) if receipt.repeated => return Ok(true),
+        Ok(receipt) => receipt.result,
+        // The key was used for this enrolment and step before, with the thread as it was then (it has grown since): the step's
+        // mail exists. The step is done, not failed, so the enrolment moves on instead of trying it again every hour.
+        Err(Error::Refused { code: "input_changed", .. }) => return Ok(true),
+        Err(e) => return Err(e),
+    };
+    let (Some(communication), Some(message_id)) = (s_of(&made, "id").and_then(|v| v.parse::<Uuid>().ok()), s_of(&made, "message_id")) else {
+        return Err(Error::internal("Mail made a mail without an id or a Message-ID"));
+    };
     sqlx::query("insert into crm_sequence_mail (tenant_id, message_id, enrolment, communication, address) values ($1, $2, $3, $4, $5) on conflict do nothing")
         .bind(ctx.tenant)
-        .bind(&sent.message_id)
+        .bind(message_id)
         .bind(enrolment)
-        .bind(sent.communication)
+        .bind(communication)
         .bind(address.to_lowercase())
         .execute(&mut **tx)
         .await?;
-    Ok(())
+    Ok(false)
+}
+
+/// A text field of a result.
+fn s_of<'a>(v: &'a Value, field: &str) -> Option<&'a str> {
+    v.get(field).and_then(Value::as_str)
 }

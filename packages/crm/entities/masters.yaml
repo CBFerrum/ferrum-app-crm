@@ -2,6 +2,7 @@
   label: Pipeline
   label_plural: Pipelines
   kind: master
+  agent: {money: false, decides: false, sends: false}
   module: crm
   title_field: pipeline_name
   description: "A sales process with its own stages, such as New Business or Renewals. A deal is in one pipeline; one pipeline is the default."
@@ -22,6 +23,7 @@
 - name: SalesStage
   label: Sales Stage
   kind: master
+  agent: {money: false, decides: false, sends: false}
   module: crm
   title_field: stage_name
   description: Steps of a pipeline with the win probability its deals default to, and what a deal must have before it enters one.
@@ -56,6 +58,7 @@
 - name: BuyingRole
   label: Buying Role
   kind: master
+  agent: {money: false, decides: false, sends: false}
   module: crm
   title_field: role_name
   description: "What a person does in a deal's decision: decides, influences, uses it, pays or signs."
@@ -67,6 +70,7 @@
 - name: LostReason
   label: Lost Reason
   kind: master
+  agent: {money: false, decides: false, sends: false}
   module: crm
   title_field: reason
   fields:
@@ -84,6 +88,7 @@
   label: Territory
   label_plural: Territories
   kind: master
+  agent: {money: false, decides: [people, reach], sends: false}
   module: crm
   title_field: territory_name
   description: "A region or market. Its sales people see and work the leads and deals in it and in the territories under it, besides their own."
@@ -99,6 +104,7 @@
 - name: Campaign
   label: Campaign
   kind: master
+  agent: {money: false, decides: false, sends: false}
   module: crm
   title_field: campaign_name
   company_scoped: true
@@ -126,6 +132,7 @@
 - name: Prospect
   label: Prospect
   kind: master
+  agent: {money: false, decides: false, sends: false}
   module: crm
   title_field: prospect_name
   description: An organization being pursued through one or more leads and opportunities.
@@ -154,12 +161,23 @@
     - {name: parent_prospect, type: link, to: Prospect, label: Parent Account, in_filter: true, description: "The group or head office it belongs to"}
     - {name: customer, type: link, to: Customer, read_only: true, no_copy: true, in_filter: true, description: Set when one of its leads is converted}
     - {name: notes, type: text}
+  actions:
+    - name: enrich
+      label: Fill In Company Details
+      permission: write
+      confirm: "Look this organization up by its domain and fill in what is empty? Only the domain is sent."
+      contract:
+        effect: transactional_action
+        completion: "A look-up of the organization's domain is queued. When its job ends, the record's empty company fields hold what the provider answered and passed CRM's checks; fields that had a value are as they were"
+        returns: {type: object, properties: {job: {type: string, format: uuid}, domain: {type: string}}}
+        agent: {money: false, destructive: false, decides: false}
   list: {columns: [prospect_name, industry, territory, assigned_to], sort: prospect_name asc}
 
 - name: ProductRule
   label: Product Rule
   label_plural: Product Rules
   kind: master
+  agent: {money: false, decides: false, sends: false}
   module: crm
   title_field: description
   description: "What may be quoted together: an item that needs another on the same quotation, two that exclude each other, one that needs so many of another per unit, or a kit that includes so many of another per unit at no charge. A quotation that breaks one lists it, and is not submitted until it is put right."
@@ -178,6 +196,7 @@
 - name: QuotationApprovalRule
   label: Quotation Approval Rule
   kind: master
+  agent: {money: false, decides: true, sends: false}
   module: crm
   title_field: rule_name
   description: "A quotation past these limits needs someone else's approval before it can be submitted."
